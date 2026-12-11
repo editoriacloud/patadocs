@@ -198,7 +198,7 @@ function default_settings(): array
         'contributions_enabled' => '1', 'requests_enabled' => '1', 'attribution_default' => '1',
         // Sales & access (My Library, passes, page content)
         'purchase_access_days' => '0', 'access_daily_limit' => '30', 'access_max_networks' => '6',
-        'pass_enabled' => '0', 'pass_plans' => "1 | 50 | Day Pass\n7 | 200 | Week Pass\n30 | 500 | Month Pass", 'pass_daily_docs' => '10', 'contrib_reward_days' => '0',
+        'pass_enabled' => '0', 'pass_plans' => "1 | 50 | Day Pass\n7 | 200 | Week Pass\n30 | 500 | Month Pass", 'pass_daily_docs' => '10', 'contrib_reward_days' => '0', 'accounts_enabled' => '1', 'renew_reminders' => '1', 'recovery_amount_match' => '1',
         'text_words_paid' => '900', 'text_words_free' => '2500', 'thin_page_words' => '60', 'thin_noindex' => '1', 'auto_describe' => '1', 'auto_tags' => '1',
         // Homepage
         'home_hero_title' => 'Find the Document You Need.',
@@ -304,7 +304,7 @@ function reserved_slugs(): array
 {
     return ['admin', 'ajax', 'assets', 'includes', 'uploads', 'private_documents', 'search', 'contribute', 'about', 'contact',
         'download', 'payment', 'payment-success', 'collection', 'collections', 'recover', 'saved', 'popular', 'categories',
-        'request-document', 'blog', 'feed', 'library', 'reader', 'premium', 'help', 'manifest', 'sw', 'sitemap', 'sitemap.xml', 'robots.txt', 'install', 'index', 'router', 'document', 'category', 'tag', 'error'];
+        'request-document', 'blog', 'feed', 'library', 'reader', 'premium', 'help', 'account', 'pricing', 'subscribe', 'manifest', 'sw', 'sitemap', 'sitemap.xml', 'robots.txt', 'install', 'index', 'router', 'document', 'category', 'tag', 'error'];
 }
 
 // ---- Phone numbers (Kenya) -------------------------------------------------------

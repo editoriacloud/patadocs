@@ -14,7 +14,7 @@ $menu = [
     ['browse', 'Browse Documents', page_url('search'), 1],
     ['categories', 'Categories', page_url('categories'), 2],
     ['popular', 'Popular', page_url('popular'), 3],
-    ['premium', '🎟️ All-Access Pass', page_url('premium'), 2],
+    ['premium', '🎟️ Premium Plans', page_url('premium'), 2],
     ['blog', setting('blog_title', 'Blog'), blog_url(), 3],
     ['contribute', 'Contribute', page_url('contribute'), 5],
     ['request', 'Request Document', page_url('request-document'), 4],
@@ -71,6 +71,7 @@ if (setting('jobs_webcron', '1') === '1' && time() - (int)setting('jobs_last_tic
     </nav>
     <div class="toolbar-right">
         <a class="theme-toggle lib-link<?= $navKey === 'library' ? ' active' : '' ?>" href="<?= e(page_url('library')) ?>" title="My Library — your purchased documents">📚<span class="lib-label"> MY LIBRARY</span><?php $libN = count(array_filter(library_orders(), function ($o) { return $o['status'] === 'paid'; })); echo $libN ? ' <span class="lib-count">' . $libN . '</span>' : ''; ?></a>
+        <?php if (accounts_enabled()) { $acctU = user_current(); ?><a class="theme-toggle acct-link<?= $navKey === 'account' ? ' active' : '' ?>" href="<?= e(page_url('account')) ?>" title="<?= $acctU ? 'My account — subscription, purchases on every device' : 'Sign in — your documents on every device' ?>">👤<span class="lib-label"> <?= $acctU ? 'ACCOUNT' : 'SIGN IN' ?></span><?= $acctU && subscription_current() ? ' <span class="lib-count" title="subscription active">✓</span>' : '' ?></a><?php } ?>
         <a class="theme-toggle" href="<?= e(page_url('saved')) ?>" id="savedLink" title="Saved documents">★ <span id="savedCount">0</span></a>
         <button type="button" class="theme-toggle" id="themeToggleBtn">🌙 DARK</button>
     </div>

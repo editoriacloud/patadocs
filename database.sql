@@ -282,13 +282,90 @@ CREATE TABLE IF NOT EXISTS collection_documents (
 -- ----------------------------------------------------------------------------
 -- ORDERS, PAYMENTS (via Payment Hub), WEBHOOK EVENTS
 -- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS users (
+  id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name           VARCHAR(120) NULL,
+  email          VARCHAR(190) NULL,
+  phone          VARCHAR(15) NULL,
+  password_hash  VARCHAR(255) NULL,
+  status         ENUM('active','suspended') NOT NULL DEFAULT 'active',
+  email_verified TINYINT(1) NOT NULL DEFAULT 0,
+  remind_renewal TINYINT(1) NOT NULL DEFAULT 1,
+  signout_at     DATETIME NULL,
+  admin_note     VARCHAR(255) NULL,
+  created_ip     VARCHAR(45) NULL,
+  last_login_at  DATETIME NULL,
+  last_login_ip  VARCHAR(45) NULL,
+  created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_user_email (email),
+  UNIQUE KEY uq_user_phone (phone)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS user_tokens (
+  id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id     INT UNSIGNED NOT NULL,
+  type        ENUM('remember','login') NOT NULL,
+  selector    CHAR(16) NOT NULL,
+  token_hash  CHAR(64) NOT NULL,
+  expires_at  DATETIME NOT NULL,
+  used_at     DATETIME NULL,
+  ip          VARCHAR(45) NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_utok_selector (selector),
+  KEY idx_utok_user (user_id, type),
+  CONSTRAINT fk_utok_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS plans (
+  id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name          VARCHAR(100) NOT NULL,
+  days          SMALLINT UNSIGNED NOT NULL,
+  price         DECIMAL(10,2) NOT NULL,
+  docs_per_day  SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  description   VARCHAR(255) NULL,
+  features      TEXT NULL,
+  badge         VARCHAR(40) NULL,
+  active        TINYINT(1) NOT NULL DEFAULT 1,
+  sort_order    SMALLINT NOT NULL DEFAULT 0,
+  created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE IF NOT EXISTS recovery_requests (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  access_key   CHAR(32) NOT NULL,
+  receipt      VARCHAR(30) NULL,
+  phone        VARCHAR(15) NULL,
+  email        VARCHAR(190) NULL,
+  amount       DECIMAL(10,2) NULL,
+  paid_on      DATE NULL,
+  doc_hint     VARCHAR(255) NULL,
+  message      TEXT NULL,
+  status       ENUM('open','found','closed') NOT NULL DEFAULT 'open',
+  order_id     INT UNSIGNED NULL,
+  user_id      INT UNSIGNED NULL,
+  attempts     SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  last_try_at  DATETIME NULL,
+  admin_note   VARCHAR(255) NULL,
+  ip           VARCHAR(45) NULL,
+  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  resolved_at  DATETIME NULL,
+  PRIMARY KEY (id),
+  KEY idx_rr_status (status, created_at),
+  KEY idx_rr_receipt (receipt)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS orders (
   id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
   order_code    VARCHAR(20) NOT NULL,
   access_key    CHAR(32) NOT NULL,
+  user_id       INT UNSIGNED NULL,
   document_id   INT UNSIGNED NULL,
   collection_id INT UNSIGNED NULL,
   pass_days     SMALLINT UNSIGNED NULL,
+  plan_id       INT UNSIGNED NULL,
+  renews_order_id INT UNSIGNED NULL,
   item_title    VARCHAR(255) NOT NULL,
   amount        DECIMAL(10,2) NOT NULL,
   currency      CHAR(3) NOT NULL DEFAULT 'KES',
@@ -312,6 +389,7 @@ CREATE TABLE IF NOT EXISTS orders (
   paid_at       DATETIME NULL,
   access_until  DATETIME NULL,
   review_asked_at DATETIME NULL,
+  remind_stage  TINYINT UNSIGNED NOT NULL DEFAULT 0,
   updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_order_code (order_code),
@@ -320,6 +398,8 @@ CREATE TABLE IF NOT EXISTS orders (
   KEY idx_order_invoice_ref (invoice_ref),
   KEY idx_order_hub_invoice (hub_invoice_id),
   KEY idx_order_phone (phone),
+  KEY idx_order_user (user_id, status),
+  KEY idx_order_pass_end (pass_days, status, access_until),
   KEY idx_order_doc (document_id),
   KEY idx_order_col (collection_id),
   KEY idx_order_search (search_log_id),
@@ -534,7 +614,7 @@ INSERT IGNORE INTO role_permissions (role, permission) VALUES
 ('ADMIN','dashboard.view'),('ADMIN','documents.view'),('ADMIN','documents.edit'),('ADMIN','documents.delete'),
 ('ADMIN','categories.manage'),('ADMIN','metadata.manage'),('ADMIN','collections.manage'),('ADMIN','homepage.manage'),
 ('ADMIN','synonyms.manage'),('ADMIN','contributions.review'),('ADMIN','reports.manage'),('ADMIN','requests.manage'),
-('ADMIN','orders.view'),('ADMIN','orders.manage'),('ADMIN','payments.view'),('ADMIN','downloads.manage'),
+('ADMIN','orders.view'),('ADMIN','customers.manage'),('ADMIN','orders.manage'),('ADMIN','payments.view'),('ADMIN','downloads.manage'),
 ('ADMIN','analytics.view'),('ADMIN','settings.manage'),
 ('CONTENT_MANAGER','dashboard.view'),('CONTENT_MANAGER','documents.view'),('CONTENT_MANAGER','documents.edit'),
 ('CONTENT_MANAGER','categories.manage'),('CONTENT_MANAGER','metadata.manage'),('CONTENT_MANAGER','collections.manage'),
@@ -783,4 +863,11 @@ INSERT IGNORE INTO role_permissions (role, permission) VALUES ('ADMIN','blog.wri
 ('CONTENT_MANAGER','blog.write'),('CONTENT_MANAGER','blog.publish'),('CONTENT_MANAGER','blog.comments'),('REVIEWER','blog.comments');
 INSERT IGNORE INTO blog_categories (id, name, slug, description, sort_order) VALUES (1, 'Guides', 'guides', 'Step-by-step guides and how-tos.', 1), (2, 'News', 'news', 'Updates and announcements.', 2);
 
-INSERT INTO settings (setting_key, setting_value) VALUES ('schema_version', '8') ON DUPLICATE KEY UPDATE setting_value = setting_value;
+INSERT INTO settings (setting_key, setting_value) VALUES ('schema_version', '9') ON DUPLICATE KEY UPDATE setting_value = setting_value;
+
+-- Subscription plans (Admin → Subscriptions → Plans). Switch subscriptions on in Settings → Sales & access.
+INSERT IGNORE INTO plans (id, name, days, price, docs_per_day, description, badge, sort_order) VALUES
+(1, 'Day Pass', 1, 50, 0, 'Perfect for one assignment or one exam.', NULL, 10),
+(2, 'Weekly', 7, 200, 0, 'A week of revision, lesson planning or research.', 'Most popular', 20),
+(3, 'Monthly', 30, 500, 0, 'For teachers and students who need documents every week.', NULL, 30),
+(4, 'Termly (3 months)', 90, 1200, 0, 'A full school term — the best value.', 'Best value', 40);

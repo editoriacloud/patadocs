@@ -323,6 +323,7 @@ function job_cleanup(): string
     $n['old webhook events'] = db_exec('DELETE FROM webhook_events WHERE created_at < (NOW() - INTERVAL 180 DAY)');
     $n['old job logs'] = db_exec('DELETE FROM job_runs WHERE created_at < (NOW() - INTERVAL 30 DAY)');
     $n['old Hub API log entries'] = db_exec('DELETE FROM hub_log WHERE created_at < (NOW() - INTERVAL 14 DAY)');
+    $n['expired sign-in tokens'] = db_exec('DELETE FROM user_tokens WHERE expires_at < NOW() OR (used_at IS NOT NULL AND used_at < (NOW() - INTERVAL 1 DAY))');
     $files = 0;
     $tmp = rtrim(UPLOAD_DIR, '/\\') . '/temporary';
     if (is_dir($tmp)) {
@@ -350,4 +351,67 @@ function job_blog(): string
     foreach ($rows as $r) { if (!(int)$r['robots_noindex']) { $urls[] = post_url($r); } }
     if ($urls) { require_once __DIR__ . '/indexnow.php'; $urls[] = blog_url(); indexnow_ping($urls); }
     return count($rows) . ' scheduled article(s) went live' . ($urls ? ' and were sent to IndexNow.' : '.');
+}
+
+
+// ============================================================================
+// RECOVERY REQUESTS — keep searching for the customer
+// ============================================================================
+
+function job_recovery(): string
+{
+    $t0 = time(); $found = 0; $tried = 0; $closed = 0;
+    // Older than 3 days and still not found: leave it to the admin (it stays open in Sales → Recovery)
+    foreach (db_all("SELECT * FROM recovery_requests WHERE status = 'open' AND created_at > (NOW() - INTERVAL 3 DAY)
+                     AND (last_try_at IS NULL OR last_try_at < (NOW() - INTERVAL 8 MINUTE)) ORDER BY last_try_at IS NOT NULL, last_try_at LIMIT 40") as $r) {
+        if (time() - $t0 > 20) { break; }
+        $tried++;
+        $r = recovery_request_try($r);
+        if ($r['status'] === 'found') { $found++; }
+    }
+    return $tried ? "Checked $tried open request(s), found $found." : 'No open requests to check.';
+}
+
+// ============================================================================
+// SUBSCRIPTION RENEWAL REMINDERS
+// ============================================================================
+
+/**
+ * Stage 1: 3 days before the end · stage 2: 1 day before · stage 3: the day after it ended.
+ * Skipped when the subscriber already renewed (a later subscription of the same account/renewal chain), turned
+ * reminders off, or has no e-mail address.
+ */
+function job_renewals(): string
+{
+    if (setting('renew_reminders', '1') !== '1' || setting('pass_enabled', '0') !== '1') { return 'Reminders are switched off.'; }
+    $site = setting('site_name', 'PATADOCS'); $sent = 0;
+    $rows = db_all("SELECT o.*, u.remind_renewal, u.email AS user_email, u.name AS user_name FROM orders o LEFT JOIN users u ON u.id = o.user_id
+                    WHERE o.status = 'paid' AND o.pass_days IS NOT NULL AND o.amount > 0 AND o.remind_stage < 3
+                    AND o.access_until BETWEEN (NOW() - INTERVAL 2 DAY) AND (NOW() + INTERVAL 3 DAY) LIMIT 200");
+    foreach ($rows as $o) {
+        $left = strtotime((string)$o['access_until']) - time();
+        $stage = $left <= 0 ? 3 : ($left <= 86400 ? 2 : 1);
+        if ($stage <= (int)$o['remind_stage']) { continue; }
+        db_exec('UPDATE orders SET remind_stage = ? WHERE id = ?', [$stage, $o['id']]);
+        if ($stage === 3 && $left < -2 * 86400) { continue; }
+        // Already renewed? (a later paid subscription continuing this one, or of the same account ending later)
+        $renewed = db_val("SELECT id FROM orders WHERE status = 'paid' AND pass_days IS NOT NULL AND id <> ? AND access_until > ? AND (renews_order_id = ? OR (user_id IS NOT NULL AND user_id = ?)) LIMIT 1",
+            [$o['id'], $o['access_until'], $o['id'], (int)$o['user_id']]);
+        if ($renewed) { continue; }
+        if ($o['user_id'] && (int)$o['remind_renewal'] === 0) { continue; }
+        $to = $o['email'] ?: $o['user_email'];
+        if (!$to) { continue; }
+        $plan = $o['plan_id'] ? plan_get((int)$o['plan_id']) : null;
+        $renew = $plan && $plan['active'] ? url('payment.php?pass=' . $plan['id']) : page_url('premium');
+        $when = $stage === 3 ? 'ended on ' . fmt_date($o['access_until']) : 'ends ' . ($stage === 2 ? 'tomorrow' : 'in 3 days') . ' (' . fmt_date($o['access_until'], true) . ')';
+        send_mail((string)$to, $stage === 3 ? 'Your ' . $site . ' subscription has ended' : 'Your ' . $site . ' subscription ' . ($stage === 2 ? 'ends tomorrow' : 'ends in 3 days'), implode("\n", [
+            'Hello' . (($o['customer_name'] ?: $o['user_name']) ? ' ' . ($o['customer_name'] ?: $o['user_name']) : '') . ',', '',
+            'Your subscription "' . $o['item_title'] . '" ' . $when . '.', '',
+            $plan ? 'Renew it in one tap (' . money($plan['price']) . ' for ' . plan_period($plan['days']) . '):' : 'See the plans:', $renew, '',
+            'Renewing early never wastes a day — the new period starts when the current one ends.',
+            'Nothing is ever charged automatically.', '',
+            'Manage your subscription or turn these reminders off: ' . page_url('account'), '', $site]));
+        $sent++;
+    }
+    return $sent ? "Sent $sent reminder(s)." : 'No reminders due.';
 }

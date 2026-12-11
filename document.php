@@ -142,9 +142,9 @@ include __DIR__ . '/includes/header.php';
                     <div class="action-label">Actions</div>
                     <?php if ($owned) { $isPassAccess = order_is_pass($owned); ?>
                     <div class="owned-box">
-                        <div class="owned-head">✅ <?= $isPassAccess ? 'Included in your All-Access Pass' : 'You own this document' ?></div>
+                        <div class="owned-head">✅ <?= $isPassAccess ? 'Included in your subscription' : 'You own this document' ?></div>
                         <div class="owned-actions">
-                            <a class="btn-classic success" href="<?= e(access_url($owned, $id)) ?>"><span style="font-size:1.05rem;">⬇ <?= $isPassAccess ? 'DOWNLOAD WITH MY PASS' : 'DOWNLOAD' ?></span></a>
+                            <a class="btn-classic success" href="<?= e(access_url($owned, $id)) ?>"><span style="font-size:1.05rem;">⬇ <?= $isPassAccess ? 'DOWNLOAD WITH MY SUBSCRIPTION' : 'DOWNLOAD' ?></span></a>
                             <?php if (reader_supports($doc)) { ?><a class="btn-classic primary" href="<?= e(access_url($owned, $id, 'read')) ?>"><span style="font-size:1.05rem;">📖 READ ONLINE</span></a><?php } ?>
                         </div>
                         <div class="help"><?= $isPassAccess ? e(pass_label($owned)) : 'Saved in <a href="' . e(page_url('library')) . '">My Library</a> — download or read it any time.' ?></div>
@@ -165,7 +165,7 @@ include __DIR__ . '/includes/header.php';
                             <li>📱 Pay with M-Pesa — STK prompt or PayBill, no account</li>
                             <li>⚡ Opens instantly: download <strong>and</strong> read online</li>
                             <li>♾️ Yours to keep — saved in My Library, re-download any time</li>
-                            <?php if ($plans) { $cheapest = reset($plans); echo '<li>🎟️ Need many documents? <a href="' . e(page_url('premium')) . '">All-Access Pass from ' . e(money($cheapest['price'])) . '</a></li>'; } ?>
+                            <?php if ($plans) { $cheapest = reset($plans); echo '<li>🎟️ Need many documents? <a href="' . e(page_url('premium')) . '">Premium subscription from ' . e(money($cheapest['price'])) . '</a></li>'; } ?>
                         </ul>
                     <?php } ?>
                     <div class="action-row">

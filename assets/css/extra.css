@@ -481,7 +481,7 @@ body.dark-theme .doc-text h3 { color: #9fcdff; }
 .reader-page { display: block; margin: 0 auto 10px; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.4); max-width: none; }
 .reader-loading { color: #fff; padding: 40px 10px; font-family: Tahoma, sans-serif; }
 /* All-Access Pass */
-.pass-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; max-width: 980px; margin: 0 auto; }
+.pass-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px; width: 100%; max-width: 980px; margin: 0 auto; box-sizing: border-box; }
 .pass-card { position: relative; border: 2px solid var(--border); border-radius: 6px; padding: 20px 16px 16px; background: var(--bg-body); text-align: center; }
 .pass-card.best { border-color: #005a00; box-shadow: 0 0 0 3px rgba(0,90,0,.15); }
 .pass-ribbon { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); background: #005a00; color: #fff; font-size: .75rem; font-weight: bold; padding: 3px 10px; border-radius: 10px; letter-spacing: .05em; }
@@ -505,3 +505,42 @@ body.dark-theme .prose h2 { color: #9fcdff; }
 .mobile-buy .pay-msg { display: none; }
 @media (min-width: 769px) { .mobile-buy { display: none !important; } }
 @media (max-width: 768px) { body:has(#mobileBuy:not([hidden])) .site-footer, body:has(#mobileBuy:not([hidden])) footer { margin-bottom: 64px; } }
+
+/* ===== Accounts, subscriptions, smart recovery ===== */
+.account-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.account-why { padding: 14px 16px; background: var(--bg-total); border: 1px solid var(--border); border-radius: 4px; }
+.account-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.account-hello { font-family: Tahoma, sans-serif; font-size: 1.35rem; font-weight: bold; }
+.account-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.account-stats a { display: flex; flex-direction: column; align-items: center; padding: 12px 8px; background: var(--bg-list); border: 2px solid var(--border); border-radius: 4px; text-decoration: none; color: var(--text-primary); text-align: center; }
+.account-stats strong { font-family: 'Courier New', monospace; font-size: 1.35rem; }
+.account-stats span { font-size: .85rem; color: var(--text-secondary); }
+.sub-card { padding: 16px; background: var(--bg-list); border: 2px solid var(--border); border-radius: 6px; margin-bottom: 10px; }
+.sub-card.active { border-color: var(--accent-green); box-shadow: 0 0 0 1px var(--accent-green) inset; }
+.sub-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 8px; }
+.sub-name { font-family: Tahoma, sans-serif; font-size: 1.2rem; font-weight: bold; }
+.sub-left { font-family: Tahoma, sans-serif; margin: 6px 0; }
+.sub-bar { height: 10px; background: var(--bg-total); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; margin-bottom: 10px; }
+.sub-bar span { display: block; height: 100%; background: linear-gradient(90deg, #008000, #2ecc71); }
+.sub-remind { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-family: Tahoma, sans-serif; font-size: .95rem; }
+.inline-form { display: flex; gap: 8px; flex-wrap: wrap; max-width: 680px; }
+.inline-form input[type=text] { flex: 1; min-width: 220px; }
+.recover-box textarea { font-size: 1.05rem; }
+.recover-step { margin-top: 6px; padding: 10px 12px; background: #fffbe6; border: 2px dashed #e0a800; border-radius: 6px; }
+.dark-theme .recover-step { background: #3d3720; }
+.recover-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.recover-ways > div { padding: 10px 12px; background: var(--bg-list); border: 1px solid var(--border); border-radius: 4px; font-family: Tahoma, sans-serif; }
+.recover-ways p { margin: 4px 0 0; font-size: .9rem; color: var(--text-secondary); }
+.help-request { margin-top: 18px; padding: 10px 14px; border: 2px solid #e67e22; border-radius: 6px; background: var(--bg-list); }
+.help-request > summary { cursor: pointer; font-family: Tahoma, sans-serif; font-weight: bold; padding: 4px 0; }
+.help-request[open] > summary { margin-bottom: 10px; }
+.pass-card.current { outline: 3px solid var(--accent-green); }
+.compare-table td:first-child { font-weight: bold; white-space: nowrap; }
+@media (max-width: 768px) {
+    .account-grid { grid-template-columns: 1fr; }
+    .account-stats strong { font-size: 1.1rem; }
+}
+.recover-step input, .account-grid input { box-sizing: border-box; max-width: 100%; }
+/* A wide table must scroll inside its box, never widen the page (flex/grid children default to min-width:auto) */
+.page-section, .page-section > .panel, .panel-body { min-width: 0; max-width: 100%; }
+.gv-wrap { max-width: 100%; }

@@ -34,7 +34,7 @@ include __DIR__ . '/includes/header.php';
         </div>
         <?= in_app_notice_html($pageUrl) ?>
         <?php if ($isPass) { ?>
-            <div class="alert alert-success">🎟️ <strong>All-Access Pass active.</strong> Open any paid document and press <strong>“Download with my pass”</strong> — up to <?= (int)setting('pass_daily_docs', 10) ?> different documents a day until <?= e(fmt_date($order['access_until'], true)) ?>.</div>
+            <div class="alert alert-success">🎟️ <strong>Subscription active.</strong> Open any premium document and press <strong>“Download with my subscription”</strong> — up to <?= order_docs_per_day($order) ?> different documents a day until <?= e(fmt_date($order['access_until'], true)) ?>.</div>
             <div class="form-actions" style="justify-content:center;"><a class="btn-classic primary" href="<?= e(page_url('search')) ?>">🔍 BROWSE DOCUMENTS</a><a class="btn-classic" href="<?= e(page_url('library')) ?>">📚 MY LIBRARY</a></div>
         <?php } ?>
         <?php foreach ($links as $l) { ?>
@@ -60,6 +60,10 @@ include __DIR__ . '/includes/header.php';
             <div class="result-row"><strong>Amount paid:</strong> <?= e(money($order['amount'])) ?></div>
             <div class="result-row"><strong>This page:</strong> <button type="button" class="btn-classic btn-sm" data-copy="<?= e($pageUrl) ?>">📋 COPY LINK</button> <a class="btn-classic btn-sm" href="https://wa.me/?text=<?= rawurlencode('My ' . setting('site_name', 'PATADOCS') . ' purchase: ' . $pageUrl) ?>" target="_blank" rel="noopener">💬 SAVE TO WHATSAPP</a></div>
         </div>
+        <?php if (accounts_enabled() && $order['status'] === 'paid') { if (!user_current()) { ?>
+            <div class="alert alert-info account-cta">👤 <strong>Never lose this purchase:</strong> create a free account (or sign in) and it is on every phone and computer you use.
+                <div class="form-actions" style="margin-top:8px;"><a class="btn-classic btn-sm primary" href="<?= e(page_url('account', 'tab=register')) ?>">✨ CREATE ACCOUNT</a><a class="btn-classic btn-sm" href="<?= e(page_url('account')) ?>">SIGN IN</a></div></div>
+        <?php } else { echo '<p class="help">👤 Saved to your account <strong>' . e(user_display(user_current())) . '</strong> — available on every device you sign in on.</p>'; } } ?>
         <p class="help">📌 On another phone or browser? Open <a href="<?= e(page_url('recover')) ?>">Recover purchase</a> and enter your M-Pesa code<?= $order['mpesa_receipt'] ? ' (<strong class="mono">' . e($order['mpesa_receipt']) . '</strong>)' : '' ?> — no account needed.</p>
         <?php if ($toReview) { ?>
             <div class="reviews-box" id="rate" style="margin-top:18px;">

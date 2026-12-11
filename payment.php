@@ -61,8 +61,7 @@ if (get_str('ref', 100) !== '' || get_str('o', 20) !== '') {
 $type = get_int('col') > 0 ? 'collection' : (get_int('pass') > 0 ? 'pass' : 'doc');
 $item = null;
 if ($type === 'pass') {
-    $plans = pass_plans();
-    if (isset($plans[get_int('pass')])) { $pl = $plans[get_int('pass')]; $item = ['id' => $pl['days'], 'title' => $pl['name'], 'price' => $pl['price'], 'back' => page_url('premium'), 'fmt' => 'All-Access Pass · ' . $pl['days'] . ' day' . ($pl['days'] === 1 ? '' : 's')]; }
+    if ($pl = plan_find(get_int('pass'))) { $item = ['id' => $pl['id'], 'title' => $pl['name'], 'price' => $pl['price'], 'back' => page_url('premium'), 'fmt' => 'Subscription · ' . plan_period($pl['days']) . ' · up to ' . $pl['docs_per_day'] . ' documents a day']; }
 } elseif ($type === 'collection') {
     $c = db_row("SELECT * FROM collections WHERE id = ? AND status = 'published'", [get_int('col')]);
     if ($c && !(int)$c['is_free'] && (float)$c['price'] > 0) { $item = ['id' => (int)$c['id'], 'title' => $c['title'], 'price' => (float)$c['price'], 'back' => collection_url($c), 'fmt' => 'Bundle']; }
@@ -87,12 +86,12 @@ include __DIR__ . '/includes/header.php';
     <div class="panel"><div class="panel-header orange">SECURE M-PESA PAYMENT</div>
     <div class="panel-body" style="max-width:720px;">
         <?php if ($error) { echo '<div class="alert alert-error">' . e($error) . '</div>'; } ?>
-        <div class="doc-selected"><div class="lbl"><?= $type === 'collection' ? 'Bundle' : ($type === 'pass' ? 'All-Access Pass' : 'Document') ?></div><div class="name"><?= e($item['title']) ?></div>
+        <div class="doc-selected"><div class="lbl"><?= $type === 'collection' ? 'Bundle' : ($type === 'pass' ? 'Subscription' : 'Document') ?></div><div class="name"><?= e($item['title']) ?></div>
             <div class="doc-facts"><span>📄 <?= e($item['fmt']) ?></span></div>
             <div class="price-row"><span class="k">TOTAL:</span><span class="v"><?= e(money($item['price'])) ?></span></div></div>
         <form class="pd-form" method="post">
             <?= csrf_field() ?>
-            <p class="help">No account needed. Pay with M-Pesa (STK prompt or PayBill) in the secure Editoria payment window. <?= $type === 'pass' ? 'Your pass starts as soon as the payment is confirmed and ends by itself — it never renews or charges you again.' : 'Your document unlocks as soon as the payment is confirmed, and stays in <strong>My Library</strong> on this device — download or read it online any time.' ?></p>
+            <p class="help">No account needed. Pay with M-Pesa (STK prompt or PayBill) in the secure Editoria payment window. <?= $type === 'pass' ? (subscription_current() ? 'You already have an active subscription: this payment adds its days after your current end date, so no day is lost. ' : 'Your subscription starts as soon as the payment is confirmed. ') . 'Nothing is ever charged automatically — we remind you before it ends.' : 'Your document unlocks as soon as the payment is confirmed, and stays in <strong>My Library</strong> on this device — download or read it online any time.' ?></p>
             <div class="form-actions"><button type="submit" class="btn-classic success" style="font-size:1.1rem;" data-pay-type="<?= e($type) ?>" data-pay-id="<?= (int)$item['id'] ?>">PAY <?= e(money($item['price'])) ?></button><a class="btn-classic" href="<?= e($item['back']) ?>">CANCEL</a></div>
             <div class="pay-msg help" role="status" aria-live="polite"></div>
         </form>

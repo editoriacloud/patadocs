@@ -51,6 +51,8 @@ function library_add(array $order): void
     if (!headers_sent()) {
         setcookie(PD_LIB_COOKIE, $val, ['expires' => time() + 63072000, 'path' => (site_root_path() ?: '/'), 'secure' => is_https(), 'httponly' => true, 'samesite' => 'Lax']);
     }
+    user_attach_order($order);                                   // signed in → the purchase follows the account to every device
+    library_orders(true);
 }
 
 /** Forgets one order on this device ("Remove from this device"). */
@@ -63,15 +65,27 @@ function library_remove(string $code): void
 }
 
 /** The orders remembered on this device whose key still matches (newest first). */
-function library_orders(): array
+function library_device_orders(): array
 {
-    static $cache = null;
-    if ($cache !== null) { return $cache; }
     $entries = library_entries();
-    if (!$entries) { return $cache = []; }
+    if (!$entries) { return []; }
     $codes = array_column($entries, 0); $keys = array_column($entries, 1, 0);
     $rows = db_all('SELECT * FROM orders WHERE order_code IN (' . implode(',', array_fill(0, count($codes), '?')) . ') ORDER BY id DESC', $codes);
-    return $cache = array_values(array_filter($rows, function ($o) use ($keys) { return isset($keys[$o['order_code']]) && hash_equals((string)$o['access_key'], $keys[$o['order_code']]); }));
+    return array_values(array_filter($rows, function ($o) use ($keys) { return isset($keys[$o['order_code']]) && hash_equals((string)$o['access_key'], $keys[$o['order_code']]); }));
+}
+
+/** Everything this visitor owns: this device's orders plus, when signed in, every order of the account (newest first). */
+function library_orders(bool $reset = false): array
+{
+    static $cache = null;
+    if ($reset) { $cache = null; return []; }
+    if ($cache !== null) { return $cache; }
+    $all = [];
+    foreach (library_device_orders() as $o) { $all[(int)$o['id']] = $o; }
+    $uid = function_exists('user_id') ? user_id() : 0;
+    if ($uid) { foreach (user_orders($uid) as $o) { $all[(int)$o['id']] = $o; } }
+    krsort($all);
+    return $cache = array_values($all);
 }
 
 // ============================================================================
@@ -87,10 +101,20 @@ function order_access_active(array $o): bool
     return empty($o['access_until']) || strtotime((string)$o['access_until']) > time();
 }
 
-/** When access for a newly paid order ends (NULL = never). */
+/**
+ * When access for a newly paid order ends (NULL = never). A subscription renewed before it ended continues from the
+ * old end date (no paid day is lost), whether the buyer renewed early or late.
+ */
 function order_access_until_sql(array $o): ?string
 {
-    if (order_is_pass($o)) { return date('Y-m-d H:i:s', time() + 86400 * (int)$o['pass_days']); }
+    if (order_is_pass($o)) {
+        $base = time();
+        if (!empty($o['renews_order_id'])) {
+            $prev = db_val("SELECT access_until FROM orders WHERE id = ? AND status = 'paid'", [$o['renews_order_id']]);
+            if ($prev && strtotime((string)$prev) > $base) { $base = strtotime((string)$prev); }
+        }
+        return date('Y-m-d H:i:s', $base + 86400 * (int)$o['pass_days']);
+    }
     $days = (int)setting('purchase_access_days', 0);
     return $days > 0 ? date('Y-m-d H:i:s', time() + 86400 * $days) : null;
 }
@@ -178,7 +202,7 @@ function access_fair_use(array $o, int $docId): string
     }
     if (order_is_pass($o)) {
         $docs = array_map('intval', array_column(db_all('SELECT DISTINCT document_id FROM download_logs WHERE order_id = ? AND created_at > (NOW() - INTERVAL 1 DAY)', [$o['id']]), 'document_id'));
-        if (!in_array($docId, $docs, true) && count($docs) >= max(1, (int)setting('pass_daily_docs', 10))) {
+        if (!in_array($docId, $docs, true) && count($docs) >= order_docs_per_day($o)) {
             return 'Your pass allows ' . count($docs) . ' different documents a day, and you have reached that today. Your pass continues tomorrow.';
         }
     }
@@ -315,19 +339,58 @@ function in_app_notice_html(string $pageUrl): string
 // ALL-ACCESS PASS (time-limited, never auto-renews)
 // ============================================================================
 
-/** Plans from Settings → Sales & access, one per line: "days | price | name". Returns [days => ['days','price','name']]. */
-function pass_plans(): array
+/**
+ * Subscription plans (Admin → Subscriptions → Plans), active ones, cheapest first. Empty when subscriptions are off.
+ * Returns [plan_id => ['id','days','price','name','docs_per_day','description','features' => [],'badge']].
+ */
+function pass_plans(bool $includeInactive = false): array
 {
-    if (setting('pass_enabled', '0') !== '1') { return []; }
+    static $cache = [];
+    $k = $includeInactive ? 'all' : 'active';
+    if (isset($cache[$k])) { return $cache[$k]; }
+    if (!$includeInactive && setting('pass_enabled', '0') !== '1') { return $cache[$k] = []; }
     $out = [];
-    foreach (preg_split('/\R/', (string)setting('pass_plans', '')) as $line) {
-        $p = array_map('trim', explode('|', $line));
-        if (count($p) < 2 || !ctype_digit($p[0]) || (int)$p[0] < 1 || (int)$p[0] > 366 || !is_numeric($p[1]) || (float)$p[1] <= 0) { continue; }
-        $days = (int)$p[0];
-        $out[$days] = ['days' => $days, 'price' => (float)$p[1], 'name' => ($p[2] ?? '') !== '' ? $p[2] : $days . '-day All-Access Pass'];
+    try { $rows = db_all('SELECT * FROM plans' . ($includeInactive ? '' : ' WHERE active = 1') . ' ORDER BY sort_order, price, id'); } catch (PDOException $e) { $rows = []; }
+    foreach ($rows as $r) {
+        $out[(int)$r['id']] = ['id' => (int)$r['id'], 'days' => (int)$r['days'], 'price' => (float)$r['price'], 'name' => (string)$r['name'],
+            'docs_per_day' => (int)$r['docs_per_day'] ?: (int)setting('pass_daily_docs', 10), 'description' => (string)$r['description'],
+            'features' => array_values(array_filter(array_map('trim', preg_split('/\R/', (string)$r['features'])))), 'badge' => (string)$r['badge'], 'active' => (int)$r['active']];
     }
-    ksort($out);
-    return $out;
+    return $cache[$k] = $out;
+}
+
+function plan_get(int $id): ?array { $all = pass_plans(true); return $all[$id] ?? null; }
+
+/** Plan by id, or (old links: payment.php?pass=7) by number of days. Active plans only. */
+function plan_find(int $idOrDays): ?array
+{
+    $plans = pass_plans();
+    if (isset($plans[$idOrDays])) { return $plans[$idOrDays]; }
+    foreach ($plans as $p) { if ($p['days'] === $idOrDays) { return $p; } }
+    return null;
+}
+
+/** Different documents a day a subscription allows (its plan's limit, else the site default). */
+function order_docs_per_day(array $o): int
+{
+    if (!empty($o['plan_id']) && ($p = plan_get((int)$o['plan_id']))) { return max(1, $p['docs_per_day']); }
+    return max(1, (int)setting('pass_daily_docs', 10));
+}
+
+/** "Day" / "7 days" / "Monthly" style period label. */
+function plan_period(int $days): string
+{
+    $named = [1 => '1 day', 7 => '1 week', 14 => '2 weeks', 30 => '1 month', 31 => '1 month', 90 => '3 months', 91 => '3 months', 180 => '6 months', 182 => '6 months', 365 => '1 year', 366 => '1 year'];
+    return $named[$days] ?? $days . ' days';
+}
+
+/** The subscription this visitor has now (device + account): the active one that ends last, or null. */
+function subscription_current(): ?array { return library_active_pass(); }
+
+/** Subscription history of this visitor (all pass orders, paid or not), newest first. */
+function subscription_history(): array
+{
+    return array_values(array_filter(library_orders(), 'order_is_pass'));
 }
 
 function pass_label(array $o): string
@@ -381,14 +444,14 @@ function contribution_reward(array $c): ?array
     if ($days < 1 || setting('pass_enabled', '0') !== '1') { return null; }
     if (db_val("SELECT id FROM orders WHERE source = 'reward' AND customer_name = ? LIMIT 1", ['contribution #' . (int)$c['id']])) { return null; }   // once per contribution
     $site = setting('site_name', 'PATADOCS');
-    $o = order_create(['type' => 'pass', 'id' => $days, 'title' => $site . ' ' . $days . '-day All-Access Pass (contributor reward)', 'amount' => 0, 'currency' => setting('currency', 'KES')],
+    $o = order_create(['type' => 'pass', 'id' => $days, 'title' => $site . ' ' . $days . '-day subscription (contributor reward)', 'amount' => 0, 'currency' => setting('currency', 'KES')],
         normalize_phone((string)$c['contributor_phone']), (string)$c['contributor_email'], 'contribution #' . (int)$c['id'], null);
     db_exec("UPDATE orders SET status = 'paid', paid_at = NOW(), access_until = (NOW() + INTERVAL ? DAY), source = 'reward', hub_status = 'contributor reward', expires_at = NULL WHERE id = ?", [$days, $o['id']]);
     $o = order_get((int)$o['id']);
-    send_mail((string)$c['contributor_email'], 'Thank you! Your free ' . $days . '-day All-Access Pass', implode("\n", [
+    send_mail((string)$c['contributor_email'], 'Thank you! Your free ' . $days . '-day premium subscription', implode("\n", [
         'Hello ' . $c['contributor_name'] . ',', '',
         'Your document "' . $c['title'] . '" is now published on ' . $site . '. Thank you for sharing it!', '',
-        'As a thank-you, here is a free ' . $days . '-day All-Access Pass — every premium document, until ' . fmt_date($o['access_until']) . ':',
+        'As a thank-you, here is a free ' . $days . '-day premium subscription — every premium document, until ' . fmt_date($o['access_until']) . ':',
         order_page_url($o), '', 'Open the link on your phone: the pass is saved there in My Library.', '', 'Share more documents: ' . page_url('contribute'), '', $site]));
     return $o;
 }

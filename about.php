@@ -37,7 +37,7 @@ include __DIR__ . '/includes/header.php';
             </ul>
 
             <h2>Free and premium</h2>
-            <p>Many documents are free to download. Others are premium: their authors and our team put significant work into them, and the small price keeps the library growing and maintained. <?= pass_plans() ? 'If you need many documents, an <a href="' . e(page_url('premium')) . '">All-Access Pass</a> unlocks all premium documents for a few days or weeks with one payment.' : '' ?></p>
+            <p>Many documents are free to download. Others are premium: their authors and our team put significant work into them, and the small price keeps the library growing and maintained. <?= pass_plans() ? 'If you need many documents, a <a href="' . e(page_url('premium')) . '">subscription</a> unlocks all premium documents for a day, a week, a month or a term with one payment — never charged automatically.' : '' ?></p>
 
             <?php if ($st['docs'] ?? 0) { ?>
             <h2>In numbers</h2>

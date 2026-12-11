@@ -22,14 +22,16 @@ $sections = [
     'Lost purchases and new phones' => [
         ['I changed my phone / cleared my browser. How do I get my document back?', 'Open <a href="' . e(page_url('recover')) . '">Recover purchase</a> and enter the M-Pesa code from your payment SMS (for example SGH7X1YZ2A). You can even paste the whole SMS. Your purchase opens and is added to My Library on the new device.'],
         ['I deleted the M-Pesa SMS.', 'Use your invoice reference and the phone number you paid with on the Recover page, or find the code in your M-Pesa statement (M-Pesa app or *234#). Still stuck? <a href="' . e(page_url('contact')) . '">Contact us</a> with the phone number, amount and date — we will find it.'],
-        ['Do I need an account?', 'No. Your device remembers your purchases. Your M-Pesa code is your proof of purchase on any other device.'],
+        ['Do I need an account?', 'No. Your device remembers your purchases, and your M-Pesa code is your proof of purchase on any other device. An <a href="' . e(page_url('account')) . '">account</a> is optional: sign in and every purchase and subscription is on every device.'],
+        ['I lost my purchase — what is the fastest way back?', 'Open <a href="' . e(page_url('recover')) . '">Recover purchase</a> and paste your M-Pesa SMS. You can also type the phone number that paid (we then ask the amount), or your e-mail. Still stuck? Send the help request there: we keep searching automatically and e-mail you when it is found.'],
     ],
 ];
 if ($passes) {
-    $sections['All-Access Pass'] = [
-        ['What is the All-Access Pass?', 'One M-Pesa payment unlocks every premium document for a number of days (up to ' . (int)setting('pass_daily_docs', 10) . ' different documents a day). See the <a href="' . e(page_url('premium')) . '">plans</a>.'],
-        ['Does the pass renew automatically?', 'No. It simply ends after its days. Nothing is charged again.'],
-        ['How do I use my pass on another phone?', 'Recover it on the new phone with the M-Pesa code you used to buy the pass.'],
+    $sections['Subscriptions'] = [
+        ['What is a subscription?', 'One M-Pesa payment unlocks every premium document for a period — a day, a week, a month or a term (each plan has a fair-use number of documents a day). See the <a href="' . e(page_url('premium')) . '">plans</a>.'],
+        ['Will I be charged automatically?', 'No. Nothing is ever charged automatically. We remind you by e-mail before it ends, and you renew in one tap from <a href="' . e(page_url('account')) . '">My Account</a>.'],
+        ['I renewed before my plan ended — do I lose days?', 'No. The new period starts when the current one ends.'],
+        ['How do I use my subscription on another phone?', 'Sign in to your account on the new phone — or recover it there with the M-Pesa code you paid with.'],
     ];
 }
 $sections['Sharing and requesting documents'] = [
