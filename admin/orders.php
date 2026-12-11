@@ -31,7 +31,7 @@ if (get_int('id') > 0) {
         <?php } elseif ($o['hub_note']) { echo '<div class="alert alert-error">⚠️ ' . e($o['hub_note']) . '</div>'; } ?>
         <div class="gv-wrap"><table class="gv-table kv"><tbody>
             <tr><td>Item</td><td><?= e($o['item_title']) ?> <?= $o['document_id'] ? '<a href="edit-document.php?id=' . (int)$o['document_id'] . '">(document)</a>' : ($o['collection_id'] ? '(bundle)' : '') ?></td></tr>
-            <tr><td>Amount</td><td><?= e(money($o['amount'])) ?> <?= e($o['currency']) ?><?= order_is_pass($o) ? ' · All-Access Pass (' . (int)$o['pass_days'] . ' days) — ' . e(pass_label($o)) : '' ?><?= $o['source'] !== 'checkout' ? ' · <span class="badge b-orange">' . e($o['source']) . '</span>' : '' ?></td></tr>
+            <tr><td>Amount</td><td><?= e(money($o['amount'])) ?> <?= e($o['currency']) ?><?= order_is_pass($o) ? ' · Subscription (' . (int)$o['pass_days'] . ' days) — ' . e(pass_label($o)) : '' ?><?= $o['source'] !== 'checkout' ? ' · <span class="badge b-orange">' . e($o['source']) . '</span>' : '' ?></td></tr>
             <tr><td>Phone</td><td><?= e($o['phone']) ?></td></tr><tr><td>Email / name</td><td><?= e(($o['email'] ?: '—') . ' · ' . ($o['customer_name'] ?: '—')) ?></td></tr>
             <tr><td>M-Pesa receipt</td><td class="mono"><?= e($o['mpesa_receipt'] ?: '—') ?></td></tr><tr><td>Hub reference</td><td class="mono"><?= e($o['hub_reference'] ?: '—') ?></td></tr>
             <tr><td>Created / paid / expires</td><td><?= e(fmt_date($o['created_at'], true)) ?> · <?= e($o['paid_at'] ? fmt_date($o['paid_at'], true) : '—') ?> · <?= e(fmt_date($o['expires_at'], true)) ?></td></tr>

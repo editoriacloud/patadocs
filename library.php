@@ -32,17 +32,17 @@ include __DIR__ . '/includes/header.php';
             <div class="empty-state">
                 <div style="font-size:3rem;">📚</div>
                 <p class="desc-text"><strong>Nothing here yet on this device.</strong> Documents you buy appear here automatically — download them or read them online any time, no account needed.</p>
-                <p class="help">Bought on another phone or browser, or cleared your browser? Recover it with your M-Pesa code.</p>
+                <p class="help">Bought on another phone or browser, or cleared your browser? <?= accounts_enabled() && !user_current() ? '<a href="' . e(page_url('account')) . '">Sign in</a>, or recover' : 'Recover' ?> it with your M-Pesa code.</p>
                 <div class="form-actions" style="justify-content:center;"><a class="btn-classic primary" href="<?= e(page_url('recover')) ?>">🧾 RECOVER A PURCHASE</a><a class="btn-classic" href="<?= e(page_url('search')) ?>">🔍 BROWSE DOCUMENTS</a></div>
             </div>
         <?php } ?>
 
         <?php foreach ($passes as $o) { ?>
             <div class="doc-selected owned-doc">
-                <div class="lbl">All-Access Pass</div>
+                <div class="lbl">Subscription</div>
                 <div class="name"><?= e($o['item_title']) ?></div>
                 <div class="doc-facts"><span><?= order_access_active($o) ? '🟢 ' : '⚪ ' ?><?= e(pass_label($o)) ?></span><span>Invoice <?= e(order_ref($o)) ?></span></div>
-                <?php if (order_access_active($o)) { ?><div class="help">Open any paid document and press <strong>Download with my pass</strong>.</div><?php } ?>
+                <?php if (order_access_active($o)) { ?><div class="help">Open any paid document and press <strong>Download with my subscription</strong>.</div><?php } ?>
             </div>
         <?php } ?>
 
@@ -74,7 +74,11 @@ include __DIR__ . '/includes/header.php';
             <p class="help">Paid but still waiting here? M-Pesa confirmations usually arrive within a minute. You can also <a href="<?= e(page_url('recover')) ?>">enter your M-Pesa code</a>.</p>
         <?php } ?>
 
-        <?php if ($orders) { ?>
+        <?php if ($orders && accounts_enabled() && user_current()) { ?>
+            <p class="help" style="margin-top:16px;">👤 Signed in as <strong><?= e(user_display(user_current())) ?></strong> — this library is the same on every device you sign in on. <a href="<?= e(page_url('account')) ?>">My account &amp; subscription</a></p>
+        <?php } elseif ($orders && accounts_enabled()) { ?>
+            <div class="alert alert-info" style="margin-top:16px;">🔒 This library is kept in this browser. <strong>Keep it safe on every device:</strong> <a href="<?= e(page_url('account', 'tab=register')) ?>">create a free account</a> or <a href="<?= e(page_url('account')) ?>">sign in</a> — your purchases join it automatically. (Or use <a href="<?= e(page_url('recover')) ?>">Recover purchase</a> with your M-Pesa code on a new phone.)</div>
+        <?php } elseif ($orders) { ?>
             <p class="help" style="margin-top:16px;">🔒 Your library is kept in this browser — no account or password. On a new phone, use <a href="<?= e(page_url('recover')) ?>">Recover purchase</a> with your M-Pesa code and it appears here again.</p>
         <?php } ?>
     </div></div>

@@ -386,9 +386,13 @@ function order_create(array $item, string $phone, string $email, string $name, ?
     for ($i = 0; $i < 6; $i++) {
         $code = order_code_gen(); $key = secure_token(16);
         try {
-            $id = db_insert('INSERT INTO orders (order_code, access_key, document_id, collection_id, pass_days, item_title, amount, currency, phone, email, customer_name, status, search_log_id, ip, expires_at)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\', ?, ?, (NOW() + INTERVAL ' . (int)$minutes . ' MINUTE))',
-                [$code, $key, $item['type'] === 'doc' ? $item['id'] : null, $item['type'] === 'collection' ? $item['id'] : null, $item['type'] === 'pass' ? $item['id'] : null,
+            $user = function_exists('user_current') ? user_current() : null;   // bought while signed in → belongs to the account
+            if ($user && $email === '' && !empty($user['email'])) { $email = (string)$user['email']; }
+            if ($user && $name === '' && !empty($user['name'])) { $name = (string)$user['name']; }
+            $id = db_insert('INSERT INTO orders (order_code, access_key, user_id, document_id, collection_id, pass_days, plan_id, renews_order_id, item_title, amount, currency, phone, email, customer_name, status, search_log_id, ip, expires_at)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\', ?, ?, (NOW() + INTERVAL ' . (int)$minutes . ' MINUTE))',
+                [$code, $key, $item['user_id'] ?? ($user ? (int)$user['id'] : null), $item['type'] === 'doc' ? $item['id'] : null, $item['type'] === 'collection' ? $item['id'] : null,
+                 $item['type'] === 'pass' ? ($item['days'] ?? $item['id']) : null, $item['plan_id'] ?? null, $item['renews'] ?? null,
                  mb_substr($item['title'], 0, 255), $item['amount'], $item['currency'], $phone, $email ?: null, $name ?: null, $searchLogId, client_ip()]);
             return order_get($id);
         } catch (PDOException $e) { if ($e->getCode() !== '23000') { throw $e; } }   // duplicate order code → try again
@@ -425,9 +429,11 @@ function checkout_start(string $type, int $id): array
     $fail = function ($m) { return ['ok' => false, 'message' => $m]; };
     if (!rate_limit('pay:ip:' . client_ip(), 10, 600)) { return $fail('Too many payment attempts. Please wait a few minutes and try again.'); }
     if ($type === 'pass') {
-        $plans = pass_plans();
-        if (!isset($plans[$id])) { return $fail('This pass is not available.'); }
-        $item = ['type' => 'pass', 'id' => $id, 'title' => setting('site_name', 'PATADOCS') . ' ' . $plans[$id]['name'], 'amount' => $plans[$id]['price'], 'currency' => setting('currency', 'KES')];
+        $plan = plan_find($id);
+        if (!$plan) { return $fail('This plan is not available.'); }
+        $cur = subscription_current();                               // renewing early: the new period starts when the current one ends
+        $item = ['type' => 'pass', 'id' => $plan['id'], 'plan_id' => $plan['id'], 'days' => $plan['days'], 'renews' => $cur ? (int)$cur['id'] : null,
+            'title' => setting('site_name', 'PATADOCS') . ' ' . $plan['name'], 'amount' => $plan['price'], 'currency' => setting('currency', 'KES')];
     } elseif ($type === 'collection') {
         $c = db_row("SELECT * FROM collections WHERE id = ? AND status = 'published'", [$id]);
         if (!$c) { return $fail('This bundle is not available.'); }
@@ -586,15 +592,16 @@ function order_documents(array $order): array
 
 function order_notify(array $o): void
 {
-    if (empty($o['email'])) { return; }
+    $to = order_contact_email($o);
+    if ($to === '') { return; }
     $lines = ["Hello" . ($o['customer_name'] ? ' ' . $o['customer_name'] : '') . ",", '', 'Thank you! Your payment was received.', '',
         'Invoice: ' . order_ref($o), 'Item: ' . $o['item_title'], 'Amount: ' . money($o['amount']), ''];
-    $lines[] = order_is_pass($o) ? 'Your pass is active until ' . fmt_date($o['access_until'], true) . '. Open any paid document and press "Download with my pass".' : 'Open your purchase (download or read online — it never expires):';
+    $lines[] = order_is_pass($o) ? 'Your subscription is active until ' . fmt_date($o['access_until'], true) . '. Open any premium document and press "Download with my subscription". Manage it at ' . page_url('account') . '.' : 'Open your purchase (download or read online — it never expires):';
     $lines[] = order_page_url($o); $lines[] = '';
     $lines[] = 'Your library on this device: ' . page_url('library');
     $lines[] = 'New phone or browser? Use "Recover purchase": ' . page_url('recover') . ' with your M-Pesa code.';
     $lines[] = ''; $lines[] = setting('site_name', 'PATADOCS');
-    send_mail($o['email'], 'Your ' . setting('site_name', 'PATADOCS') . ' purchase — invoice ' . order_ref($o), implode("\n", $lines));
+    send_mail($to, 'Your ' . setting('site_name', 'PATADOCS') . ' purchase — invoice ' . order_ref($o), implode("\n", $lines));
 }
 
 // ============================================================================

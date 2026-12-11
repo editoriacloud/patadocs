@@ -16,6 +16,8 @@ function jobs_registry(): array
     require_once __DIR__ . '/automation.php';
     return [
         'payments' => ['Payment reconciliation', 'Re-checks unpaid orders with the Payment Hub, least-recently-checked first (catches missed webhooks and late PayBill payments for 3 days) and expires abandoned ones.', 3, 'job_payments'],
+        'recovery' => ['Purchase recovery', 'Searches again for every open "I paid but cannot find my document" request (M-Pesa code at the Hub, phone + amount) and e-mails the customer the moment it is found.', 10, 'job_recovery'],
+        'renewals' => ['Subscription reminders', 'E-mails subscribers 3 days and 1 day before their plan ends, and the day after, with a one-tap renewal link.', 60, 'job_renewals'],
         'content'  => ['Document text extraction', 'Reads the text inside PDF / Word files (and images when OCR is installed) for full-text search and page content.', 15, 'job_content'],
         'enrich'   => ['Content enrichment', 'Writes key points for every document, and a description and tags where they are empty (never overwrites your text).', 30, 'job_enrich'],
         'health'   => ['File health check', 'Makes sure every published document still has its file, so nobody pays for a file that cannot be delivered.', 360, 'job_health'],

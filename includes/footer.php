@@ -8,7 +8,8 @@ $footerLinks = [
     ['Privacy Policy', page_url('privacy-policy')], ['Terms', page_url('terms')], ['Cookies', page_url('cookie-policy')],
     ['Copyright', page_url('copyright')], ['Disclaimer', page_url('disclaimer')],
 ];
-if (pass_plans()) { array_splice($footerLinks, 2, 0, [['All-Access Pass', page_url('premium')]]); }
+if (pass_plans()) { array_splice($footerLinks, 2, 0, [['Plans & Pricing', page_url('premium')]]); }
+if (accounts_enabled()) { array_splice($footerLinks, 1, 0, [[user_current() ? 'My Account' : 'Sign in', page_url('account')]]); }
 if (blog_enabled()) { array_splice($footerLinks, 7, 0, [[setting('blog_title', 'Blog'), blog_url()]]); }
 ?>
 <?= ad_slot('footer', $meta) ?>

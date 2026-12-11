@@ -218,6 +218,88 @@ function db_migrate(): void
             // The "Admin Panel" link in the public menu looks unfinished to visitors and AdSense reviewers (and points attackers to the login).
             "INSERT INTO settings (setting_key, setting_value) VALUES ('show_admin_link', '0') ON DUPLICATE KEY UPDATE setting_value = '0'",
         ],
+        9 => [   // Customer accounts, subscription plans and renewals, recovery requests
+            "CREATE TABLE IF NOT EXISTS users (
+              id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+              name           VARCHAR(120) NULL,
+              email          VARCHAR(190) NULL,
+              phone          VARCHAR(15) NULL,
+              password_hash  VARCHAR(255) NULL,
+              status         ENUM('active','suspended') NOT NULL DEFAULT 'active',
+              email_verified TINYINT(1) NOT NULL DEFAULT 0,
+              remind_renewal TINYINT(1) NOT NULL DEFAULT 1,
+              signout_at     DATETIME NULL,
+              admin_note     VARCHAR(255) NULL,
+              created_ip     VARCHAR(45) NULL,
+              last_login_at  DATETIME NULL,
+              last_login_ip  VARCHAR(45) NULL,
+              created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              updated_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+              PRIMARY KEY (id),
+              UNIQUE KEY uq_user_email (email),
+              UNIQUE KEY uq_user_phone (phone)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS user_tokens (
+              id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+              user_id     INT UNSIGNED NOT NULL,
+              type        ENUM('remember','login') NOT NULL,
+              selector    CHAR(16) NOT NULL,
+              token_hash  CHAR(64) NOT NULL,
+              expires_at  DATETIME NOT NULL,
+              used_at     DATETIME NULL,
+              ip          VARCHAR(45) NULL,
+              created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              PRIMARY KEY (id),
+              UNIQUE KEY uq_utok_selector (selector),
+              KEY idx_utok_user (user_id, type),
+              CONSTRAINT fk_utok_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS plans (
+              id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+              name          VARCHAR(100) NOT NULL,
+              days          SMALLINT UNSIGNED NOT NULL,
+              price         DECIMAL(10,2) NOT NULL,
+              docs_per_day  SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+              description   VARCHAR(255) NULL,
+              features      TEXT NULL,
+              badge         VARCHAR(40) NULL,
+              active        TINYINT(1) NOT NULL DEFAULT 1,
+              sort_order    SMALLINT NOT NULL DEFAULT 0,
+              created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+              PRIMARY KEY (id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS recovery_requests (
+              id           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+              access_key   CHAR(32) NOT NULL,
+              receipt      VARCHAR(30) NULL,
+              phone        VARCHAR(15) NULL,
+              email        VARCHAR(190) NULL,
+              amount       DECIMAL(10,2) NULL,
+              paid_on      DATE NULL,
+              doc_hint     VARCHAR(255) NULL,
+              message      TEXT NULL,
+              status       ENUM('open','found','closed') NOT NULL DEFAULT 'open',
+              order_id     INT UNSIGNED NULL,
+              user_id      INT UNSIGNED NULL,
+              attempts     SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+              last_try_at  DATETIME NULL,
+              admin_note   VARCHAR(255) NULL,
+              ip           VARCHAR(45) NULL,
+              created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+              resolved_at  DATETIME NULL,
+              PRIMARY KEY (id),
+              KEY idx_rr_status (status, created_at),
+              KEY idx_rr_receipt (receipt)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            ['orders', 'user_id', "ALTER TABLE orders ADD COLUMN user_id INT UNSIGNED NULL AFTER access_key"],
+            ['orders', 'plan_id', "ALTER TABLE orders ADD COLUMN plan_id INT UNSIGNED NULL AFTER pass_days"],
+            ['orders', 'renews_order_id', "ALTER TABLE orders ADD COLUMN renews_order_id INT UNSIGNED NULL AFTER plan_id"],
+            ['orders', 'remind_stage', "ALTER TABLE orders ADD COLUMN remind_stage TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER review_asked_at"],
+            "ALTER TABLE orders ADD INDEX idx_order_user (user_id, status)",
+            "ALTER TABLE orders ADD INDEX idx_order_pass_end (pass_days, status, access_until)",
+            "INSERT IGNORE INTO role_permissions (role, permission) VALUES ('ADMIN','customers.manage')",
+        ],
     ];
     $current = (int)setting('schema_version', 1);
     foreach ($steps as $version => $sqls) {
@@ -231,10 +313,25 @@ function db_migrate(): void
                 }
                 try { db()->exec($sql); } catch (PDOException $e) { if (stripos($e->getMessage(), 'Duplicate key name') === false) { throw $e; } }
             }
+            if ($version === 9) { migrate_seed_plans(); }
             set_setting('schema_version', (string)$version);
         } catch (Throwable $e) {
             log_error('Database upgrade to version ' . $version . ' failed: ' . $e->getMessage());
             return;                                           // retried on the next request
         }
     }
+}
+
+/** v9: the old "days | price | name" pass lines (Settings) become rows of the plans table. */
+function migrate_seed_plans(): void
+{
+    if ((int)db_val('SELECT COUNT(*) FROM plans') > 0) { return; }
+    $i = 0;
+    foreach (preg_split('/\R/', (string)setting('pass_plans', "1 | 50 | Day Pass\n7 | 200 | Week Pass\n30 | 500 | Month Pass")) as $line) {
+        $p = array_map('trim', explode('|', $line));
+        if (count($p) < 2 || !ctype_digit($p[0]) || (int)$p[0] < 1 || !is_numeric($p[1]) || (float)$p[1] <= 0) { continue; }
+        $i++;
+        db_exec('INSERT INTO plans (name, days, price, sort_order, badge) VALUES (?, ?, ?, ?, ?)', [($p[2] ?? '') !== '' ? $p[2] : $p[0] . '-day plan', (int)$p[0], (float)$p[1], $i * 10, $i === 2 ? 'Most popular' : null]);
+    }
+    db_exec('UPDATE orders o JOIN plans p ON p.days = o.pass_days SET o.plan_id = p.id WHERE o.pass_days IS NOT NULL AND o.plan_id IS NULL');
 }

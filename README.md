@@ -124,12 +124,36 @@ access key (guessing order numbers reveals nothing) · client secret and webhook
 * **Admin → Orders:** customer link box (copy / WhatsApp / email), *Re-check*, and **Confirm payment manually** with the M-Pesa code.
   *Edit document → Give free access* creates a gift link. Free documents still use short-lived CSRF-protected tokens.
 
-## 5b. All-Access Pass (`/premium`)
-Enable in *Settings → Sales & access*. Plans are lines of `days | price | name` (default 1 day KSh 50, 7 days KSh 200, 30 days KSh 500).
-A pass is paid once with M-Pesa and **never auto-renews**; during the pass every paid document downloads with one tap.
-**Contributor reward:** set *reward days* and every published contribution earns its uploader a free pass (emailed).
+## 5b. Customer accounts (optional)
+Buying never needs an account. Signing in (`/account`) adds the same library on every device:
+* **Sign in by e-mail link** (no password — the link also creates the account and verifies the address), or e-mail / phone + password.
+* Purchases made on the device before signing in join the account automatically (the browser holds their keys); paid orders
+  with a verified e-mail join too. Orders bought while signed in belong to the account. A phone number alone never claims an order.
+* **My Account:** subscription status, days left, documents used today, renew / change plan, reminder switch, billing history,
+  *add a purchase by M-Pesa code*, profile, password, **sign out on all devices**.
+* Remember-me logins last 180 days (hashed selector/validator tokens). Switch accounts off in *Settings → Sales & access*.
+* **Admin → Customers:** search, purchases, spend, subscription, send sign-in link, attach an order, suspend, sign out everywhere.
 
-## 5c. Document pages that are worth indexing
+## 5c. Subscriptions (`/premium`)
+Enable in *Settings → Sales & access → Sell subscriptions*. Manage in **Admin → Subscriptions**:
+* **Plans:** name, period in days (day / week / month / term / year), price, documents per day, description, extra features,
+  badge (“Most popular”, “Best value”), order, on/off. Price changes only affect new payments.
+* **Subscribers:** active / ending in 7 days / ended, search, **+days**, **end now**, copy the customer link.
+* **Overview:** active subscribers, subscription revenue, ending soon, renewal rate, per-plan sales; **give a subscription** as a gift.
+* M-Pesa cannot be charged automatically, so there are **no automatic charges**: renewal is one tap, and a renewal made before the
+  end **continues from the end date** (no lost days). *Subscription reminders* e-mail subscribers 3 days and 1 day before the end,
+  and the day after it ended, with a one-tap renewal link.
+* **Contributor reward:** set *reward days* and every published contribution earns its uploader a free subscription (emailed).
+
+## 5d. Recover purchase (`/recover`)
+One box takes anything the customer has — the **M-Pesa SMS** (pasted), the M-Pesa code, the invoice / order number, the phone number
+or the e-mail — and tries, in order: the M-Pesa code (locally, then at the Hub, so lost webhooks are fixed on the spot);
+invoice + phone; **phone + exact amount** (asked as a second step; can be switched off); e-mail (all purchase links are e-mailed,
+nothing is shown on screen). If nothing is found, a **help request** is created: the *Purchase recovery* job searches again every
+10 minutes for 3 days, the customer gets a tracking link that opens the document the moment it is found (and an e-mail), and the
+admin gets **Admin → Recovery requests** with likely matching orders and a one-click *Give to customer*.
+
+## 5e. Document pages that are worth indexing
 The automation extracts text with page breaks and builds, without any external AI service: a **readable text version of the first pages**,
 **key points**, an **outline ("What's inside")**, an automatic description and tags (only when empty), plus an FAQ block.
 Pages with too little content (*thin*: no previews and fewer than `thin_page_words` words) get `noindex`, no ads and are left out of the sitemap
@@ -188,6 +212,8 @@ PATADOCS runs its own background jobs — **Admin → Automation** shows each jo
 |---|---|---|
 | Payment reconciliation | 3 min | Re-checks unpaid, expired and failed orders (last 2–3 days) with the Payment Hub, least-recently-checked first with back-off, so a payment whose webhook got lost still unlocks the download. |
 | Document text extraction | 15 min | Reads the text inside PDFs (`pdftotext`), Word `.docx` (built in), `.doc` (`antiword`) and images (`tesseract` OCR) — used for **full-text search** and the “From inside the document” text on the page. |
+| Purchase recovery | 10 min | Re-checks open “paid but can’t find it” requests (M-Pesa code at the Hub, phone + amount) and e-mails the customer when found. |
+| Subscription reminders | 1 h | E-mails subscribers 3 days / 1 day before the end and the day after, with a one-tap renewal link. |
 | Content enrichment | 30 min | Builds key points, descriptions and tags for documents that lack them; re-extracts old PDFs to get page breaks. |
 | File health | 6 h | Checks that every published document's file exists; missing files are flagged on the dashboard and in *Documents → File missing*. |
 | Auto-SEO | 1 h | Fills **empty** meta descriptions (from the document's own first lines) and keywords; never overwrites what an admin typed. Changed pages go to IndexNow. |
@@ -269,7 +295,7 @@ location ~ ^/(private_documents|includes|uploads/temporary)/ { deny all; }
 location ~* \.(sql|md|log|ini|bak|sh|inc)$ { deny all; }
 location ~ ^/uploads/.*\.php$ { deny all; }
 ```
-(Also map `/search`, `/about`, `/library`, `/reader`, `/premium`, `/help`, … to `search.php`, `about.php`, … like the `RewriteRule` in `.htaccess`.)
+(Also map `/search`, `/about`, `/library`, `/reader`, `/premium`, `/help`, `/account`, … to `search.php`, `about.php`, … like the `RewriteRule` in `.htaccess`.)
 
 ## 10. Security summary
 PDO prepared statements only · output escaped with `htmlspecialchars` · CSRF tokens on every state-changing form/AJAX call · session cookies `HttpOnly` + `SameSite=Lax` (+`Secure` on HTTPS), User-Agent-bound sessions, ID regeneration on login ·
