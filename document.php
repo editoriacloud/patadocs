@@ -48,13 +48,26 @@ $format = doc_ext_label((string)$doc['file_ext']);
 $catRow = $doc['category_id'] ? cat_get((int)$doc['category_id']) : null;
 $desc = trim((string)$doc['meta_description']) !== '' ? $doc['meta_description'] : ((string)$doc['description'] !== '' ? excerpt($doc['description'], 158) : $doc['title'] . ' - ' . $format . ' document. Preview and download on ' . setting('site_name') . '.');
 
+// Readable text of the opening pages (the same pages as the image preview for paid documents) — real, indexable content
+$previewPages = $isFree ? 0 : max(1, (int)($doc['preview_limit'] ?: setting('default_preview_pages', 3)));
+$textBlock = ($doc['content_status'] ?? '') === 'ok'
+    ? doc_text_html((string)$doc['content_text'], $isFree ? (int)setting('text_words_free', 2500) : (int)setting('text_words_paid', 900), $previewPages)
+    : ['html' => '', 'words' => 0, 'truncated' => false, 'pages_used' => 0];
+$keyPoints = array_values(array_filter(preg_split('/\R/u', (string)($doc['key_points'] ?? ''))));
+if (!$keyPoints && ($doc['content_status'] ?? '') === 'ok') { $keyPoints = doc_key_points((string)$doc['content_text'], 5); }
+$outline = ($doc['content_status'] ?? '') === 'ok' ? doc_outline((string)$doc['content_text'], 12) : [];
+$faq = doc_faq($doc, $isFree);
+$thin = doc_is_thin($doc, $textBlock['words']);
+$owned = library_access_for($doc);                               // bought on this device, or an active pass
+$plans = $isFree ? [] : pass_plans();
 $catPath = $catRow ? implode(' > ', array_map(function ($c) { return $c['name']; }, cat_breadcrumb((int)$catRow['id']))) : '';
 $meta = [
     'title' => trim((string)$doc['seo_title']) !== '' ? $doc['seo_title'] : $doc['title'],
     'description' => $desc, 'keywords' => $doc['seo_keywords'], 'canonical' => $canonical, 'nav' => 'browse',
     'og_type' => 'article', 'og_image' => $pv[0] ?? '', 'og_image_alt' => 'Preview of ' . $doc['title'],
     'published' => $doc['published_at'], 'modified' => $doc['updated_at'],
-    'robots' => $doc['status'] === 'published' ? 'index,follow' : 'noindex,nofollow',
+    'robots' => $doc['status'] === 'published' && !($thin && setting('thin_noindex', '1') === '1') ? 'index,follow' : 'noindex,follow',
+    'no_ads' => $thin,
     'payment_widget' => !$isFree,
     'schema' => [
         array_filter(['@context' => 'https://schema.org', '@type' => 'WebPage', 'name' => $doc['title'], 'description' => $desc, 'url' => $canonical,
@@ -127,16 +140,34 @@ include __DIR__ . '/includes/header.php';
                     </div>
 
                     <div class="action-label">Actions</div>
-                    <div class="action-row">
+                    <?php if ($owned) { $isPassAccess = order_is_pass($owned); ?>
+                    <div class="owned-box">
+                        <div class="owned-head">✅ <?= $isPassAccess ? 'Included in your All-Access Pass' : 'You own this document' ?></div>
+                        <div class="owned-actions">
+                            <a class="btn-classic success" href="<?= e(access_url($owned, $id)) ?>"><span style="font-size:1.05rem;">⬇ <?= $isPassAccess ? 'DOWNLOAD WITH MY PASS' : 'DOWNLOAD' ?></span></a>
+                            <?php if (reader_supports($doc)) { ?><a class="btn-classic primary" href="<?= e(access_url($owned, $id, 'read')) ?>"><span style="font-size:1.05rem;">📖 READ ONLINE</span></a><?php } ?>
+                        </div>
+                        <div class="help"><?= $isPassAccess ? e(pass_label($owned)) : 'Saved in <a href="' . e(page_url('library')) . '">My Library</a> — download or read it any time.' ?></div>
+                    </div>
+                    <?php } ?>
+                    <div class="action-row"<?= $owned ? ' hidden' : '' ?>>
                         <?php if ($isFree) { ?>
                             <form id="freeDownloadForm" method="post" action="<?= e(url('download.php')) ?>" style="flex:1; min-width:160px; margin:0;">
                                 <?= csrf_field() ?><input type="hidden" name="action" value="free"><input type="hidden" name="doc" value="<?= $id ?>">
                                 <button type="submit" class="btn-classic success block" id="freeDownloadBtn"><span style="font-size:1.1rem;">⬇ DOWNLOAD FREE</span></button>
                             </form>
                         <?php } else { ?>
-                            <a class="btn-classic primary" id="checkoutBtn" rel="nofollow" href="<?= e(url('payment.php?doc=' . $id)) ?>"><span style="font-size:1.1rem;">💳 BUY &amp; DOWNLOAD</span></a>
+                            <a class="btn-classic primary" id="checkoutBtn" rel="nofollow" href="<?= e(url('payment.php?doc=' . $id)) ?>"><span style="font-size:1.1rem;">💳 BUY &amp; DOWNLOAD · <?= e(money($doc['price'])) ?></span></a>
                         <?php } ?>
                     </div>
+                    <?php if (!$owned && !$isFree) { ?>
+                        <ul class="trust-list">
+                            <li>📱 Pay with M-Pesa — STK prompt or PayBill, no account</li>
+                            <li>⚡ Opens instantly: download <strong>and</strong> read online</li>
+                            <li>♾️ Yours to keep — saved in My Library, re-download any time</li>
+                            <?php if ($plans) { $cheapest = reset($plans); echo '<li>🎟️ Need many documents? <a href="' . e(page_url('premium')) . '">All-Access Pass from ' . e(money($cheapest['price'])) . '</a></li>'; } ?>
+                        </ul>
+                    <?php } ?>
                     <div class="action-row">
                         <button type="button" class="btn-classic" id="saveBtn">☆ SAVE</button>
                         <button type="button" class="btn-classic warning" id="requestBtn">📝 REQUEST A DOCUMENT</button>
@@ -155,7 +186,15 @@ include __DIR__ . '/includes/header.php';
         <div class="panel-header">ABOUT THIS DOCUMENT</div>
         <div class="panel-body">
             <?php if (trim((string)$doc['description']) !== '') { echo '<div class="desc-text">' . nl2br(e($doc['description'])) . '</div>'; } ?>
-            <?php if (($inside = doc_content_excerpt($doc, (int)setting('content_excerpt_words', 80))) !== '') { ?>
+            <?php if ($keyPoints) { ?>
+                <div class="section-title">📌 KEY POINTS</div>
+                <ul class="key-points"><?php foreach ($keyPoints as $k) { echo '<li>' . e($k) . '</li>'; } ?></ul>
+            <?php } ?>
+            <?php if (count($outline) >= 2) { ?>
+                <div class="section-title">📑 WHAT’S INSIDE</div>
+                <ol class="doc-outline"><?php foreach ($outline as $h) { echo '<li>' . e($h) . '</li>'; } ?></ol>
+            <?php } ?>
+            <?php if ($textBlock['html'] === '' && ($inside = doc_content_excerpt($doc, (int)setting('content_excerpt_words', 80))) !== '') { ?>
                 <div class="section-title">📖 FROM INSIDE THE DOCUMENT</div>
                 <blockquote class="doc-excerpt"><?= e($inside) ?></blockquote>
             <?php } ?>
@@ -182,6 +221,23 @@ include __DIR__ . '/includes/header.php';
         </div>
     </div>
 
+    <?php if ($textBlock['html'] !== '') { ?>
+    <article class="panel" id="read">
+        <div class="panel-header">📖 <?= $isFree ? 'READ THE DOCUMENT' : 'READ THE FIRST ' . ($textBlock['pages_used'] > 1 ? $textBlock['pages_used'] . ' PAGES' : 'PAGE') ?></div>
+        <div class="panel-body">
+            <div class="doc-text<?= $textBlock['truncated'] ? ' is-cut' : '' ?>" lang="en"><?= $textBlock['html'] ?></div>
+            <?php if ($textBlock['truncated']) { ?>
+                <div class="read-more-box">
+                    <div class="read-more-title"><?= $doc['pages'] && $textBlock['pages_used'] && (int)$doc['pages'] > $textBlock['pages_used'] ? 'Continue reading — ' . ((int)$doc['pages'] - $textBlock['pages_used']) . ' more page' . ((int)$doc['pages'] - $textBlock['pages_used'] === 1 ? '' : 's') . ' in the full document' : 'Continue reading in the full document' ?></div>
+                    <?php if ($owned) { echo '<a class="btn-classic success" href="' . e(reader_supports($doc) ? access_url($owned, $id, 'read') : access_url($owned, $id)) . '">📖 OPEN THE FULL DOCUMENT</a>'; }
+                          elseif ($isFree) { echo '<a class="btn-classic success" href="#page-preview" onclick="var b=document.getElementById(\'freeDownloadBtn\');if(b){b.click();return false;}">⬇ DOWNLOAD FREE</a>'; }
+                          else { echo '<a class="btn-classic primary" rel="nofollow" href="' . e(url('payment.php?doc=' . $id)) . '" data-pay-type="doc" data-pay-id="' . $id . '">💳 GET THE FULL DOCUMENT · ' . e(money($doc['price'])) . '</a><div class="pay-msg help" role="status" aria-live="polite"></div>'; } ?>
+                </div>
+            <?php } ?>
+        </div>
+    </article>
+    <?php } ?>
+
     <?= ad_slot('doc_content', $meta) ?>
     <?php if ($reviews) { ?>
     <div class="panel" id="reviews">
@@ -206,6 +262,13 @@ include __DIR__ . '/includes/header.php';
     </div>
     <?php } ?>
 
+    <div class="panel" id="faq">
+        <div class="panel-header">❓ QUESTIONS ABOUT THIS DOCUMENT</div>
+        <div class="panel-body faq">
+            <?php foreach ($faq as $i => $f) { echo '<details' . ($i === 0 ? ' open' : '') . '><summary>' . e($f[0]) . '</summary><p>' . e($f[1]) . '</p></details>'; } ?>
+        </div>
+    </div>
+
     <?php if ($collections) { ?>
     <div class="panel">
         <div class="panel-header orange">COLLECTIONS CONTAINING THIS DOCUMENT</div>
@@ -220,5 +283,15 @@ include __DIR__ . '/includes/header.php';
     </div>
     <?php } ?>
 </section>
+<?php /* Phones: the main buttons sit below a tall preview — keep price + action reachable (hidden while the real buttons are on screen) */ ?>
+<div class="mobile-buy" id="mobileBuy" hidden>
+    <?php if ($owned) { ?>
+        <span class="mb-price">✅ Yours</span><a class="btn-classic success" href="<?= e(access_url($owned, $id)) ?>">⬇ DOWNLOAD</a><?php if (reader_supports($doc)) { ?><a class="btn-classic primary" href="<?= e(access_url($owned, $id, 'read')) ?>">📖 READ</a><?php } ?>
+    <?php } elseif ($isFree) { ?>
+        <span class="mb-price">FREE</span><button type="button" class="btn-classic success" onclick="document.getElementById('freeDownloadBtn').click()">⬇ DOWNLOAD FREE</button>
+    <?php } else { ?>
+        <span class="mb-price"><?= e(money($doc['price'])) ?></span><a class="btn-classic primary" rel="nofollow" href="<?= e(url('payment.php?doc=' . $id)) ?>" data-pay-type="doc" data-pay-id="<?= $id ?>">💳 BUY &amp; DOWNLOAD</a>
+    <?php } ?>
+</div>
 <template id="catTemplate"><?= cat_options_html(0, 0, true, 'Other / not sure') ?></template>
 <?php include __DIR__ . '/includes/footer.php'; ?>

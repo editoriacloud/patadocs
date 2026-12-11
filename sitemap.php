@@ -57,7 +57,8 @@ switch ($part) {
     case 'pages':
         echo $x(url(''), db_val("SELECT MAX(updated_at) FROM documents WHERE status = 'published'"));
         // Only real, indexable pages (recover/saved/payment are noindex and stay out)
-        foreach (['search', 'categories', 'popular', 'contribute', 'request-document', 'about', 'contact', 'privacy-policy', 'terms', 'cookie-policy', 'copyright', 'disclaimer'] as $p) { echo $x(page_url($p)); }
+        if (pass_plans()) { echo $x(page_url('premium')); }
+        foreach (['search', 'categories', 'popular', 'contribute', 'request-document', 'about', 'help', 'contact', 'privacy-policy', 'terms', 'cookie-policy', 'copyright', 'disclaimer'] as $p) { echo $x(page_url($p)); }
         break;
     case 'posts':
         $latest = db_val('SELECT MAX(GREATEST(updated_at, published_at)) FROM blog_posts p WHERE ' . blog_live_sql());
@@ -89,7 +90,7 @@ switch ($part) {
         $n = max(1, get_int('n', 1));
         $rows = db_all("SELECT d.id, d.slug, d.category_id, d.updated_at, d.preview_status, d.preview_dir, d.preview_pages, c.path AS category_path
                         FROM documents d LEFT JOIN categories c ON c.id = d.category_id
-                        WHERE d.status = 'published' ORDER BY d.id LIMIT " . SITEMAP_CHUNK . ' OFFSET ' . (($n - 1) * SITEMAP_CHUNK));
+                        WHERE d.status = 'published' AND NOT (d.preview_status <> 'ready' AND d.content_status <> 'ok' AND CHAR_LENGTH(COALESCE(d.description, '')) < 300 AND " . (setting('thin_noindex', '1') === '1' && (int)setting('thin_page_words', 60) > 0 ? '1' : '0') . ") ORDER BY d.id LIMIT " . SITEMAP_CHUNK . ' OFFSET ' . (($n - 1) * SITEMAP_CHUNK));
         foreach ($rows as $d) { echo $x(doc_url($d), $d['updated_at'], array_slice(doc_preview_urls($d), 0, 3)); }
         break;
 }

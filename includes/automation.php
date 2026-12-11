@@ -15,14 +15,20 @@ require_once __DIR__ . '/reviews.php';
 function job_payments(): string
 {
     if (!hub_configured()) { return 'Payment Hub not configured — skipped.'; }
-    // Unpaid orders from the last 2 days (+ orders that expired in the last 24 h: a PayBill payment can arrive late)
-    $rows = db_all("SELECT * FROM orders WHERE hub_reference IS NOT NULL AND created_at < (NOW() - INTERVAL 1 MINUTE)
-                    AND ((status = 'pending' AND created_at > (NOW() - INTERVAL 2 DAY)) OR (status IN ('expired', 'failed') AND expires_at > (NOW() - INTERVAL 1 DAY)))
-                    ORDER BY id DESC LIMIT 30");
-    $paid = 0; $expired = 0;
+    // Unpaid orders, least-recently-checked first (so a busy day of abandoned "Buy" clicks can never starve a real payment):
+    //   pending < 2 days old · expired/failed in the last 3 days (a PayBill payment can arrive late) · and with a back-off,
+    //   so young orders are asked often and older ones every 30 minutes.
+    $rows = db_all("SELECT o.*, (SELECT MAX(p.last_checked_at) FROM payments p WHERE p.order_id = o.id) AS checked
+                    FROM orders o WHERE o.hub_reference IS NOT NULL AND o.created_at < (NOW() - INTERVAL 1 MINUTE)
+                    AND ((o.status = 'pending' AND o.created_at > (NOW() - INTERVAL 2 DAY)) OR (o.status IN ('expired', 'failed') AND o.created_at > (NOW() - INTERVAL 3 DAY)))
+                    HAVING checked IS NULL OR checked < (NOW() - INTERVAL IF(o.created_at > NOW() - INTERVAL 1 HOUR, 2, IF(o.created_at > NOW() - INTERVAL 6 HOUR, 10, 30)) MINUTE)
+                    ORDER BY checked IS NOT NULL, checked ASC, o.id DESC LIMIT 60");
+    $paid = 0; $expired = 0; $t0 = microtime(true);
     foreach ($rows as $o) {
+        unset($o['checked']);
         $n = order_refresh($o, true);
         if ($n['status'] === 'paid') { $paid++; } elseif ($n['status'] === 'expired' && $o['status'] === 'pending') { $expired++; }
+        if (microtime(true) - $t0 > 20) { break; }                     // stay inside the run budget; the rest go next time
     }
     // Orders whose invoice was never created can't be paid: close them once they expire
     $expired += db_exec("UPDATE orders SET status = 'expired' WHERE status = 'pending' AND hub_reference IS NULL AND expires_at < NOW()");
@@ -50,7 +56,7 @@ function doc_extract_text(array $d): array
     if (empty($d['file_name']) || !is_file($path)) { return ['status' => 'failed', 'text' => '']; }
     $ext = strtolower((string)$d['file_ext']); $text = null;
     if ($ext === 'pdf' && ($bin = preview_which('pdftotext')) !== '') {
-        $text = auto_cmd_output(escapeshellarg($bin) . ' -l 10 -enc UTF-8 -q ' . escapeshellarg($path) . ' -');
+        $text = auto_cmd_output(escapeshellarg($bin) . ' -l 30 -enc UTF-8 -q ' . escapeshellarg($path) . ' -');   // form feeds (\f) mark the pages
     } elseif ($ext === 'docx' && class_exists('ZipArchive')) {
         $z = new ZipArchive();
         if ($z->open($path) === true) {
@@ -66,9 +72,9 @@ function doc_extract_text(array $d): array
         return ['status' => 'unsupported', 'text' => ''];
     }
     if ($text === null) { return ['status' => 'failed', 'text' => '']; }
-    $text = preg_replace('/[^\P{C}\n]+/u', ' ', (string)$text);                 // control characters
-    $text = trim(preg_replace(['/[ \t\x{00A0}]+/u', '/\n\s*\n+/u'], [' ', "\n"], $text));
-    $text = mb_substr($text, 0, 20000);
+    $text = preg_replace('/[^\P{C}\n\f]+/u', ' ', (string)$text);              // control characters (page breaks kept)
+    $text = trim(preg_replace(['/[ \t\x{00A0}]+/u', '/\n[ ]*\n+/u', '/\s*\f\s*/u'], [' ', "\n", "\f"], $text));
+    $text = mb_substr($text, 0, 60000);
     return ['status' => mb_strlen(preg_replace('/\s+/u', '', $text)) >= 40 ? 'ok' : 'empty', 'text' => $text];
 }
 
@@ -79,12 +85,64 @@ function job_content(): string
     foreach ($rows as $d) {
         $r = doc_extract_text($d);
         db_exec('UPDATE documents SET content_text = ?, content_status = ?, updated_at = updated_at WHERE id = ?', [$r['text'] !== '' ? $r['text'] : null, $r['status'], $d['id']]);
+        if ($r['status'] === 'ok') { content_enrich((int)$d['id']); }
         doc_rebuild_search((int)$d['id']);
         if ($r['status'] === 'ok') { $ok++; } else { $other[$r['status']] = ($other[$r['status']] ?? 0) + 1; }
     }
     $left = (int)db_val("SELECT COUNT(*) FROM documents WHERE content_status = 'none' AND file_name IS NOT NULL");
     $o = []; foreach ($other as $k => $n) { $o[] = $n . ' ' . $k; }
     return 'Read ' . $ok . ' document(s)' . ($o ? ' (' . implode(', ', $o) . ')' : '') . '; ' . $left . ' waiting.';
+}
+
+/**
+ * After a document's text is read: key points (always refreshed), and — only where the admin left them EMPTY — a factual
+ * description and tags. Gives every document page real, unique text (search engines, AdSense) with no manual work.
+ */
+function content_enrich(int $docId): array
+{
+    $d = doc_get($docId);
+    if (!$d || ($d['content_status'] ?? '') !== 'ok') { return []; }
+    $done = [];
+    $kp = doc_key_points((string)$d['content_text'], 5);
+    db_exec('UPDATE documents SET key_points = ?, updated_at = updated_at WHERE id = ?', [$kp ? implode("\n", $kp) : null, $docId]);
+    if ($kp) { $done[] = 'key points'; }
+    if (setting('auto_describe', '1') === '1' && trim(strip_tags((string)$d['description'])) === '') {
+        db_exec('UPDATE documents SET description = ? WHERE id = ?', [doc_auto_description($d), $docId]);
+        $done[] = 'description';
+    }
+    if (setting('auto_tags', '1') === '1' && !tags_get($docId) && ($tags = doc_auto_tags($d))) { tags_save($docId, implode(', ', $tags)); $done[] = 'tags'; }
+    return $done;
+}
+
+/** Back-fills key points / descriptions / tags for documents read before this feature existed (a few per run). */
+function job_enrich(): string
+{
+    $rows = db_all("SELECT id FROM documents WHERE content_status = 'ok' AND key_points IS NULL AND status IN ('published', 'draft', 'pending_review') ORDER BY (status = 'published') DESC, id DESC LIMIT 20");
+    $n = 0; foreach ($rows as $r) { if (content_enrich((int)$r['id'])) { doc_rebuild_search((int)$r['id']); $n++; } }
+    // Text read by older versions has no page breaks: re-read those PDFs once so "Read the first pages" matches the preview
+    $old = db_exec("UPDATE documents SET content_status = 'none' WHERE content_status = 'ok' AND file_ext = 'pdf' AND pages > 1 AND content_text NOT LIKE CONCAT('%', CHAR(12), '%') LIMIT 20");
+    return $n . ' document(s) enriched' . ($old ? '; ' . $old . ' queued to be re-read with page breaks' : '') . '.';
+}
+
+/**
+ * File health: a published document whose original file is missing means buyers pay and get nothing. Checks every
+ * file, flags problems (documents.file_ok), alerts the admin (dashboard + daily report) and logs it.
+ */
+function job_health(): string
+{
+    $bad = []; $fixed = 0;
+    foreach (db_all("SELECT id, title, file_name, file_size, file_ok FROM documents WHERE status = 'published'") as $d) {
+        $path = rtrim(PRIVATE_DIR, '/\\') . '/' . basename((string)$d['file_name']);
+        $ok = $d['file_name'] && is_file($path) && is_readable($path) && filesize($path) > 0;
+        if (!$ok) { $bad[] = '#' . $d['id'] . ' ' . $d['title']; }
+        if ((int)$d['file_ok'] !== (int)$ok) { db_exec('UPDATE documents SET file_ok = ?, updated_at = updated_at WHERE id = ?', [$ok ? 1 : 0, $d['id']]); if ($ok) { $fixed++; } }
+    }
+    set_setting('health_missing_files', (string)count($bad));
+    if ($bad) {
+        log_error('File health: ' . count($bad) . ' published document(s) have no file on disk: ' . implode('; ', array_slice($bad, 0, 10)));
+        throw new RuntimeException(count($bad) . ' published document(s) are missing their file — buyers cannot download them: ' . implode('; ', array_slice($bad, 0, 5)) . (count($bad) > 5 ? '…' : '') . ' Re-upload them in Documents (filter "File missing").');
+    }
+    return 'All published files are present' . ($fixed ? ' (' . $fixed . ' fixed since last check)' : '') . '.';
 }
 
 // ============================================================================

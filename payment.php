@@ -36,6 +36,7 @@ if (get_str('ref', 100) !== '' || get_str('o', 20) !== '') {
             <?php if ($pending) { ?>
                 <div id="payLive"><?php if ($order['hub_note']) { ?><div class="alert alert-error">⚠️ <?= e($order['hub_note']) ?></div><?php } else { ?><div class="alert alert-info"><span class="spinner"></span> <strong>Checking invoice <?= e(order_ref($order)) ?> with the Payment Hub…</strong> This page updates by itself the moment the Hub marks it paid.</div><?php } ?></div>
                 <p class="help" id="payHubStatus">Payment Hub status: <strong><?= e($order['hub_status'] ?: 'not checked yet') ?></strong></p>
+                <p class="help">💡 Already paid and M-Pesa sent you an SMS? <a href="<?= e(page_url('recover')) ?>">Enter the M-Pesa code</a> to open your document right away.</p>
                 <p class="help muted small">PATADOCS <?= e(PD_VERSION) ?></p>
                 <?php if (!$order['hub_note']) { /* a payment already reached the Hub for this invoice: never invite a second one */ ?>
                 <div class="form-actions">
@@ -57,9 +58,12 @@ if (get_str('ref', 100) !== '' || get_str('o', 20) !== '') {
 }
 
 // ---- Item + Pay button ---------------------------------------------------------------------
-$type = get_int('col') > 0 ? 'collection' : 'doc';
+$type = get_int('col') > 0 ? 'collection' : (get_int('pass') > 0 ? 'pass' : 'doc');
 $item = null;
-if ($type === 'collection') {
+if ($type === 'pass') {
+    $plans = pass_plans();
+    if (isset($plans[get_int('pass')])) { $pl = $plans[get_int('pass')]; $item = ['id' => $pl['days'], 'title' => $pl['name'], 'price' => $pl['price'], 'back' => page_url('premium'), 'fmt' => 'All-Access Pass · ' . $pl['days'] . ' day' . ($pl['days'] === 1 ? '' : 's')]; }
+} elseif ($type === 'collection') {
     $c = db_row("SELECT * FROM collections WHERE id = ? AND status = 'published'", [get_int('col')]);
     if ($c && !(int)$c['is_free'] && (float)$c['price'] > 0) { $item = ['id' => (int)$c['id'], 'title' => $c['title'], 'price' => (float)$c['price'], 'back' => collection_url($c), 'fmt' => 'Bundle']; }
 } else {
@@ -73,6 +77,7 @@ if (is_post()) {                                                   // no JavaScr
     csrf_check();
     $r = checkout_start($type, $item['id']);
     if ($r['ok']) { redirect($r['pay_url'] !== '' ? $r['pay_url'] : url('payment.php?ref=' . rawurlencode($r['ref']) . '&k=' . rawurlencode($r['key']))); }
+    if (!empty($r['owned'])) { redirect($r['library_url'], 303); }
     $error = $r['message'];
 }
 $meta = ['title' => 'Pay for ' . $item['title'], 'robots' => 'noindex,nofollow', 'nav' => '', 'payment_widget' => true];
@@ -82,12 +87,12 @@ include __DIR__ . '/includes/header.php';
     <div class="panel"><div class="panel-header orange">SECURE M-PESA PAYMENT</div>
     <div class="panel-body" style="max-width:720px;">
         <?php if ($error) { echo '<div class="alert alert-error">' . e($error) . '</div>'; } ?>
-        <div class="doc-selected"><div class="lbl"><?= $type === 'collection' ? 'Bundle' : 'Document' ?></div><div class="name"><?= e($item['title']) ?></div>
+        <div class="doc-selected"><div class="lbl"><?= $type === 'collection' ? 'Bundle' : ($type === 'pass' ? 'All-Access Pass' : 'Document') ?></div><div class="name"><?= e($item['title']) ?></div>
             <div class="doc-facts"><span>📄 <?= e($item['fmt']) ?></span></div>
             <div class="price-row"><span class="k">TOTAL:</span><span class="v"><?= e(money($item['price'])) ?></span></div></div>
         <form class="pd-form" method="post">
             <?= csrf_field() ?>
-            <p class="help">No account needed. Pay with M-Pesa (STK prompt or PayBill) in the secure Editoria payment window. Your download unlocks as soon as the payment is confirmed.</p>
+            <p class="help">No account needed. Pay with M-Pesa (STK prompt or PayBill) in the secure Editoria payment window. <?= $type === 'pass' ? 'Your pass starts as soon as the payment is confirmed and ends by itself — it never renews or charges you again.' : 'Your document unlocks as soon as the payment is confirmed, and stays in <strong>My Library</strong> on this device — download or read it online any time.' ?></p>
             <div class="form-actions"><button type="submit" class="btn-classic success" style="font-size:1.1rem;" data-pay-type="<?= e($type) ?>" data-pay-id="<?= (int)$item['id'] ?>">PAY <?= e(money($item['price'])) ?></button><a class="btn-classic" href="<?= e($item['back']) ?>">CANCEL</a></div>
             <div class="pay-msg help" role="status" aria-live="polite"></div>
         </form>

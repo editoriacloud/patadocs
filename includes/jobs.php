@@ -15,8 +15,10 @@ function jobs_registry(): array
 {
     require_once __DIR__ . '/automation.php';
     return [
-        'payments' => ['Payment reconciliation', 'Re-checks unpaid orders with the Payment Hub (catches missed webhooks) and expires abandoned ones.', 5, 'job_payments'],
+        'payments' => ['Payment reconciliation', 'Re-checks unpaid orders with the Payment Hub, least-recently-checked first (catches missed webhooks and late PayBill payments for 3 days) and expires abandoned ones.', 3, 'job_payments'],
         'content'  => ['Document text extraction', 'Reads the text inside PDF / Word files (and images when OCR is installed) for full-text search and page content.', 15, 'job_content'],
+        'enrich'   => ['Content enrichment', 'Writes key points for every document, and a description and tags where they are empty (never overwrites your text).', 30, 'job_enrich'],
+        'health'   => ['File health check', 'Makes sure every published document still has its file, so nobody pays for a file that cannot be delivered.', 360, 'job_health'],
         'seo'      => ['Auto-SEO', 'Fills missing meta descriptions and keywords from the document itself, and rebuilds the search index.', 60, 'job_seo'],
         'previews' => ['Preview generation', 'Builds missing watermarked previews for published documents.', 60, 'job_previews'],
         'reviews'  => ['Review requests', 'Emails buyers two days after purchase asking them to rate their documents.', 60, 'job_review_requests'],

@@ -164,7 +164,7 @@ function default_settings(): array
         'site_email' => '', 'site_phone' => '', 'site_logo' => '', 'site_favicon' => '',
         'about_text' => "PATADOCS is Kenya's powerful document discovery and download hub. We connect people with the documents they need for education, business, careers, and more. No account required. Search, preview, pay via M-Pesa, and download instantly.",
         'footer_text' => "PATADOCS · KENYA'S POWERFUL DOCUMENT DISCOVERY AND DOWNLOAD HUB · POWERED BY EDITORIA CLOUD SYSTEMS",
-        'currency' => 'KES', 'currency_symbol' => 'KSh', 'clean_urls' => '1', 'show_admin_link' => '1',
+        'currency' => 'KES', 'currency_symbol' => 'KSh', 'clean_urls' => '1', 'show_admin_link' => '0',
         // Documents
         'allowed_types' => 'pdf,doc,docx,jpg,jpeg,png,webp', 'max_file_mb' => '25',
         'default_download_limit' => '3', 'default_preview_pages' => '3',
@@ -196,6 +196,10 @@ function default_settings(): array
         'download_token_hours' => '48', 'free_token_minutes' => '30', 'free_token_max' => '3',
         'order_expiry_minutes' => '15', 'contrib_max_mb' => '10', 'contrib_per_hour' => '5',
         'contributions_enabled' => '1', 'requests_enabled' => '1', 'attribution_default' => '1',
+        // Sales & access (My Library, passes, page content)
+        'purchase_access_days' => '0', 'access_daily_limit' => '30', 'access_max_networks' => '6',
+        'pass_enabled' => '0', 'pass_plans' => "1 | 50 | Day Pass\n7 | 200 | Week Pass\n30 | 500 | Month Pass", 'pass_daily_docs' => '10', 'contrib_reward_days' => '0',
+        'text_words_paid' => '900', 'text_words_free' => '2500', 'thin_page_words' => '60', 'thin_noindex' => '1', 'auto_describe' => '1', 'auto_tags' => '1',
         // Homepage
         'home_hero_title' => 'Find the Document You Need.',
         'home_hero_subtitle' => 'Search and access useful documents for Education, Business, Careers, Government, NGOs, Agriculture and more.',
@@ -300,7 +304,7 @@ function reserved_slugs(): array
 {
     return ['admin', 'ajax', 'assets', 'includes', 'uploads', 'private_documents', 'search', 'contribute', 'about', 'contact',
         'download', 'payment', 'payment-success', 'collection', 'collections', 'recover', 'saved', 'popular', 'categories',
-        'request-document', 'blog', 'feed', 'sitemap', 'sitemap.xml', 'robots.txt', 'install', 'index', 'router', 'document', 'category', 'tag', 'error'];
+        'request-document', 'blog', 'feed', 'library', 'reader', 'premium', 'help', 'manifest', 'sw', 'sitemap', 'sitemap.xml', 'robots.txt', 'install', 'index', 'router', 'document', 'category', 'tag', 'error'];
 }
 
 // ---- Phone numbers (Kenya) -------------------------------------------------------

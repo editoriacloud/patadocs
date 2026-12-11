@@ -367,7 +367,7 @@
             show();
             if (DOC && !sessionStorage.getItem('pv' + DOC.id)) {
                 try { sessionStorage.setItem('pv' + DOC.id, '1'); } catch (er) { }
-                api(PD.base + 'ajax/public.php', { data: { action: 'preview_view', doc: DOC.id } });
+                if (PD.csrf) { api(PD.base + 'ajax/public.php', { data: { action: 'preview_view', doc: DOC.id } }); }   // bots have no session (no token)
             }
         }
     }
@@ -422,6 +422,7 @@
         payNote(btn, '');
         api(PD.base + 'ajax/payment.php', { data: { type: type, id: id } }).then(function (r) {
             btn.removeAttribute('aria-busy'); btn.classList.remove('disabled'); btn.innerHTML = label;
+            if (r.owned && r.library_url) { window.location.href = r.library_url; return; }   // already bought on this device
             if (!r.ok) { payNote(btn, '❌ ' + esc(r.message || 'Could not start the payment. Please try again.')); return; }
             openWidget(r, btn);
         });
@@ -458,6 +459,15 @@
         };
         tick();
     }
+    /* Phones: show the sticky buy bar only while the real action buttons are off screen */
+    var mBuy = $('#mobileBuy'), mAnchor = $('.owned-box') || $('#checkoutBtn') || $('#freeDownloadBtn');
+    if (mBuy && mAnchor && 'IntersectionObserver' in window) {
+        new IntersectionObserver(function (en) { mBuy.hidden = en[0].isIntersecting; }).observe(mAnchor);
+    }
+
+    /* Installable app (PWA): static files from cache, offline notice. Pages, payments and downloads always use the network. */
+    if ('serviceWorker' in navigator && location.protocol === 'https:') { window.addEventListener('load', function () { navigator.serviceWorker.register(PD.base + 'sw.js').catch(function () { }); }); }
+
     /* Success page: start the download automatically */
     var autoDl = $('[data-autodownload]');
     if (autoDl) { setTimeout(function () { var f = document.createElement('iframe'); f.style.display = 'none'; f.src = autoDl.getAttribute('href'); document.body.appendChild(f); }, 900); }

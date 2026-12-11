@@ -26,6 +26,7 @@ if (in_array($status, ['draft', 'pending_review', 'published', 'archived', 'reje
 if ($cat) { $ids = cat_descendant_ids($cat); $where[] = $ids ? 'd.category_id IN (' . implode(',', array_map('intval', $ids)) . ')' : '0=1'; }
 if ($price === 'free') { $where[] = 'd.is_free = 1'; } elseif ($price === 'paid') { $where[] = 'd.is_free = 0'; }
 if (in_array($src, ['admin', 'community'], true)) { $where[] = 'd.source = ?'; $p[] = $src; }
+if (get_str('file', 10) === 'missing') { $where[] = 'd.file_ok = 0'; }
 $orders = ['new' => 'd.id DESC', 'title' => 'd.title ASC', 'views' => 'd.view_count DESC', 'downloads' => '(d.free_downloads + d.paid_downloads) DESC', 'price' => 'd.price DESC', 'updated' => 'd.updated_at DESC'];
 $orderSql = $orders[$sort] ?? $orders['new'];
 $total = (int)db_val('SELECT COUNT(*) FROM documents d WHERE ' . implode(' AND ', $where), $p);
