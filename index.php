@@ -65,10 +65,11 @@ include __DIR__ . '/includes/header.php';
     </div>
 
     <div class="stats-strip">
-        <div class="strip-item"><div class="strip-value"><?= num($st['docs']) ?></div><div class="strip-label">Documents</div></div>
-        <div class="strip-item"><div class="strip-value"><?= num($st['downloads']) ?></div><div class="strip-label">Downloads</div></div>
-        <div class="strip-item"><div class="strip-value"><?= num($st['categories']) ?></div><div class="strip-label">Categories</div></div>
-        <div class="strip-item"><div class="strip-value">100%</div><div class="strip-label">Secure M-Pesa</div></div>
+        <?php /* Small numbers look like an empty site to visitors and reviewers: show them only once they impress */ ?>
+        <?php if ($st['docs'] >= 50) { ?><div class="strip-item"><div class="strip-value"><?= num($st['docs']) ?>+</div><div class="strip-label">Documents</div></div><?php } else { ?><div class="strip-item"><div class="strip-value">👁</div><div class="strip-label">Preview before you pay</div></div><?php } ?>
+        <?php if ($st['downloads'] >= 200) { ?><div class="strip-item"><div class="strip-value"><?= num($st['downloads']) ?>+</div><div class="strip-label">Downloads</div></div><?php } else { ?><div class="strip-item"><div class="strip-value">⚡</div><div class="strip-label">Instant download</div></div><?php } ?>
+        <div class="strip-item"><div class="strip-value">♾️</div><div class="strip-label">Yours to keep</div></div>
+        <div class="strip-item"><div class="strip-value">M-PESA</div><div class="strip-label">No account needed</div></div>
     </div>
 
     <?php if ($featCats) { ?>

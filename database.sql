@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS documents (
   file_mime        VARCHAR(100) NULL,
   file_size        BIGINT UNSIGNED NOT NULL DEFAULT 0,
   file_hash        CHAR(64) NULL,
+  file_ok          TINYINT(1) NOT NULL DEFAULT 1,
   pages            SMALLINT UNSIGNED NULL,
   is_free          TINYINT(1) NOT NULL DEFAULT 1,
   price            DECIMAL(10,2) NOT NULL DEFAULT 0.00,
@@ -161,6 +162,7 @@ CREATE TABLE IF NOT EXISTS documents (
   search_text      MEDIUMTEXT NULL,
   content_text     MEDIUMTEXT NULL,
   content_status   ENUM('none','ok','empty','unsupported','failed') NOT NULL DEFAULT 'none',
+  key_points       TEXT NULL,
   source           ENUM('admin','community') NOT NULL DEFAULT 'admin',
   contribution_id  INT UNSIGNED NULL,
   contributor_name VARCHAR(120) NULL,
@@ -286,6 +288,7 @@ CREATE TABLE IF NOT EXISTS orders (
   access_key    CHAR(32) NOT NULL,
   document_id   INT UNSIGNED NULL,
   collection_id INT UNSIGNED NULL,
+  pass_days     SMALLINT UNSIGNED NULL,
   item_title    VARCHAR(255) NOT NULL,
   amount        DECIMAL(10,2) NOT NULL,
   currency      CHAR(3) NOT NULL DEFAULT 'KES',
@@ -293,6 +296,7 @@ CREATE TABLE IF NOT EXISTS orders (
   email         VARCHAR(190) NULL,
   customer_name VARCHAR(120) NULL,
   status        ENUM('pending','paid','failed','expired','refunded') NOT NULL DEFAULT 'pending',
+  source        VARCHAR(20) NOT NULL DEFAULT 'checkout',
   mpesa_receipt VARCHAR(30) NULL,
   hub_reference VARCHAR(100) NULL,
   stk_count     TINYINT UNSIGNED NOT NULL DEFAULT 0,
@@ -306,6 +310,7 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   expires_at    DATETIME NULL,
   paid_at       DATETIME NULL,
+  access_until  DATETIME NULL,
   review_asked_at DATETIME NULL,
   updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -398,7 +403,8 @@ CREATE TABLE IF NOT EXISTS download_logs (
   PRIMARY KEY (id),
   KEY idx_dl_doc (document_id, created_at),
   KEY idx_dl_created (created_at),
-  KEY idx_dl_token (token_id)
+  KEY idx_dl_token (token_id),
+  KEY idx_dl_order (order_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ----------------------------------------------------------------------------
@@ -777,4 +783,4 @@ INSERT IGNORE INTO role_permissions (role, permission) VALUES ('ADMIN','blog.wri
 ('CONTENT_MANAGER','blog.write'),('CONTENT_MANAGER','blog.publish'),('CONTENT_MANAGER','blog.comments'),('REVIEWER','blog.comments');
 INSERT IGNORE INTO blog_categories (id, name, slug, description, sort_order) VALUES (1, 'Guides', 'guides', 'Step-by-step guides and how-tos.', 1), (2, 'News', 'news', 'Updates and announcements.', 2);
 
-INSERT INTO settings (setting_key, setting_value) VALUES ('schema_version', '7') ON DUPLICATE KEY UPDATE setting_value = setting_value;
+INSERT INTO settings (setting_key, setting_value) VALUES ('schema_version', '8') ON DUPLICATE KEY UPDATE setting_value = setting_value;

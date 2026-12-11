@@ -42,6 +42,8 @@ include __DIR__ . '/../includes/admin_header.php';
         <div class="flex" style="margin-bottom:14px;">
             <a class="btn-classic btn-sm" href="<?= e(doc_url($doc)) ?>" target="_blank">🔗 VIEW PAGE</a>
             <button type="button" class="btn-classic btn-sm warning" data-act="doc_regen_preview" data-id="<?= $id ?>" data-reload="0">♻ REGENERATE PREVIEW</button>
+            <?php if (admin_can('orders.manage')) { echo '<button type="button" class="btn-classic btn-sm success" data-act="order_grant" data-id="' . $id . '" data-reload="0" data-prompt="Give someone free access to this document. Their name (for your records):">🎁 GIVE FREE ACCESS</button>'; } ?>
+            <?php if (empty($doc['file_ok']) && $doc['file_name']) { echo '<span class="badge b-red">⚠ FILE MISSING ON SERVER — re-upload it</span>'; } ?>
             <button type="button" class="btn-classic btn-sm" data-act="doc_duplicate" data-id="<?= $id ?>" data-confirm="Duplicate this document as a new draft?">⧉ DUPLICATE</button>
             <?php if ($doc['status'] !== 'archived') { echo '<button type="button" class="btn-classic btn-sm" data-act="doc_status" data-id="' . $id . '" data-value="archived" data-confirm="Archive this document? It disappears from the site but paying customers keep access.">🗄 ARCHIVE</button>'; } ?>
             <?php if (admin_can('documents.delete')) { echo '<button type="button" class="btn-classic btn-sm danger" data-act="doc_delete" data-id="' . $id . '" data-confirm="Delete this document permanently?">🗑 DELETE</button>'; } ?>

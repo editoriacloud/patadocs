@@ -74,6 +74,15 @@ $box = function ($label, $value, $sub, $green = false) {
 };
 $compact = function ($n) { $n = (float)$n; return $n >= 1000000 ? round($n / 1000000, 2) . 'M' : ($n >= 10000 ? round($n / 1000, 1) . 'K' : number_format($n)); };
 ?>
+<?php
+// ---- Things that stop customers getting what they paid for — shown first ----
+$missing = (int)db_val("SELECT COUNT(*) FROM documents WHERE status = 'published' AND file_ok = 0");
+$noted = admin_can('orders.view') ? db_all("SELECT id, invoice_ref, order_code, hub_note FROM orders WHERE hub_note IS NOT NULL AND status <> 'paid' AND created_at > NOW() - INTERVAL 14 DAY ORDER BY id DESC LIMIT 5") : [];
+$thin = (int)db_val("SELECT COUNT(*) FROM documents WHERE status = 'published' AND preview_status <> 'ready' AND content_status <> 'ok' AND CHAR_LENGTH(COALESCE(description, '')) < 300");
+if ($missing) { echo '<div class="alert alert-error">🚨 <strong>' . $missing . ' published document(s) have no file on the server</strong> — buyers cannot download them. <a href="' . e(url('admin/documents.php?file=missing')) . '">Show them</a> and re-upload the files.</div>'; }
+foreach ($noted as $n) { echo '<div class="alert alert-error">💸 Invoice <a href="' . e(url('admin/orders.php?id=' . (int)$n['id'])) . '"><strong>' . e($n['invoice_ref'] ?: $n['order_code']) . '</strong></a>: ' . e($n['hub_note']) . '</div>'; }
+if ($thin) { echo '<div class="alert alert-warn">📝 ' . $thin . ' published document(s) have no preview, no readable text and a short description — thin pages hurt Google ranking and AdSense approval. They are kept out of Google and ads until fixed. <a href="' . e(url('admin/analytics.php?tab=seo')) . '">SEO health</a></div>'; }
+?>
 <div class="panel">
     <div class="panel-header">ADMIN DASHBOARD</div>
     <div class="panel-body">

@@ -14,11 +14,13 @@ $menu = [
     ['browse', 'Browse Documents', page_url('search'), 1],
     ['categories', 'Categories', page_url('categories'), 2],
     ['popular', 'Popular', page_url('popular'), 3],
+    ['premium', '🎟️ All-Access Pass', page_url('premium'), 2],
     ['blog', setting('blog_title', 'Blog'), blog_url(), 3],
     ['contribute', 'Contribute', page_url('contribute'), 5],
     ['request', 'Request Document', page_url('request-document'), 4],
     ['about', 'About', page_url('about'), 6],
 ];
+if (!pass_plans()) { $menu = array_values(array_filter($menu, function ($m) { return $m[0] !== 'premium'; })); }
 if (!blog_enabled() || setting('blog_in_nav', '1') !== '1') { $menu = array_values(array_filter($menu, function ($m) { return $m[0] !== 'blog'; })); }
 if (setting('show_admin_link', '1') === '1') { $menu[] = ['admin', 'Admin Panel', url('admin/'), 9]; }
 require_once __DIR__ . '/topbar.php';
@@ -39,6 +41,8 @@ if (setting('jobs_webcron', '1') === '1' && time() - (int)setting('jobs_last_tic
 <?= google_head_html($meta) ?>
 <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
 <link rel="icon" href="<?= e($favicon) ?>">
+<link rel="manifest" href="<?= e(setting('clean_urls', '1') === '1' ? url('manifest.webmanifest') : url('manifest.php')) ?>">
+<link rel="apple-touch-icon" href="<?= e(asset('images/icon-192.png')) ?>">
 <link rel="stylesheet" href="<?= e(asset('css/style.css')) ?>">
 <link rel="stylesheet" href="<?= e(asset('css/extra.css')) ?>">
 <?php if (($meta['nav'] ?? '') === 'blog') { echo '<link rel="stylesheet" href="' . e(asset('css/blog-content.css')) . '">' . "\n"; } ?>
@@ -66,6 +70,7 @@ if (setting('jobs_webcron', '1') === '1' && time() - (int)setting('jobs_last_tic
         </ul>
     </nav>
     <div class="toolbar-right">
+        <a class="theme-toggle lib-link<?= $navKey === 'library' ? ' active' : '' ?>" href="<?= e(page_url('library')) ?>" title="My Library — your purchased documents">📚<span class="lib-label"> MY LIBRARY</span><?php $libN = count(array_filter(library_orders(), function ($o) { return $o['status'] === 'paid'; })); echo $libN ? ' <span class="lib-count">' . $libN . '</span>' : ''; ?></a>
         <a class="theme-toggle" href="<?= e(page_url('saved')) ?>" id="savedLink" title="Saved documents">★ <span id="savedCount">0</span></a>
         <button type="button" class="theme-toggle" id="themeToggleBtn">🌙 DARK</button>
     </div>

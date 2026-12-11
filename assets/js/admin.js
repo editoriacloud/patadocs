@@ -35,6 +35,7 @@
         if (msg && !window.confirm(msg)) { return; }
         var data = { action: b.getAttribute('data-act') };
         ['id', 'value', 'extra'].forEach(function (k) { var v = b.getAttribute('data-' + k); if (v !== null) { data[k] = v; } });
+        if (b.getAttribute('data-prompt')) { var pv = window.prompt(b.getAttribute('data-prompt'), ''); if (pv === null) { return; } data.value = pv; }
         b.disabled = true;
         UI.api(PD.base + 'ajax/admin.php', { data: data }).then(function (r) {
             b.disabled = false;

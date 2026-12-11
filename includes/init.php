@@ -28,10 +28,12 @@ require_once __DIR__ . '/security.php';
 require_once __DIR__ . '/view.php';
 require_once __DIR__ . '/ads.php';
 require_once __DIR__ . '/blog.php';
+require_once __DIR__ . '/library.php';
+require_once __DIR__ . '/content.php';
 
-const PD_SCHEMA_VERSION = 7;
+const PD_SCHEMA_VERSION = 8;
 /** Code version — shown in the admin footer and on the payment page, to confirm which files are live on the server. */
-const PD_VERSION = '2026.09.25-blog1';
+const PD_VERSION = '2026.12.11-library1';
 if ((int)setting('schema_version', 1) < PD_SCHEMA_VERSION) { require_once __DIR__ . '/migrate.php'; db_migrate(); }
 
 security_boot();

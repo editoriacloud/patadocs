@@ -56,7 +56,7 @@ if (is_post()) {
             $c = db_row('SELECT * FROM contributions WHERE id = ?', [$id]);
             $doc = contribution_to_document($c);
             $r = $doc ? doc_set_status($doc, 'published') : ['ok' => false, 'message' => 'Could not create the document.'];
-            if ($r['ok']) { db_exec("UPDATE contributions SET status = 'published', document_id = ? WHERE id = ?", [$doc, $id]); log_admin('contribution_published', 'contribution', $id, $c['title']); flash('success', 'Published! The document is now live.'); }
+            if ($r['ok']) { db_exec("UPDATE contributions SET status = 'published', document_id = ? WHERE id = ?", [$doc, $id]); if (($rw = contribution_reward($c))) { flash('success', 'The contributor was sent a free ' . (int)setting('contrib_reward_days') . '-day All-Access Pass: ' . order_page_url($rw)); } log_admin('contribution_published', 'contribution', $id, $c['title']); flash('success', 'Published! The document is now live.'); }
             else { flash('error', $r['message'] . ' Open the document to complete it.'); if ($doc) { db_exec("UPDATE contributions SET status = 'approved', document_id = ? WHERE id = ?", [$doc, $id]); redirect(url('admin/edit-document.php?id=' . $doc)); } }
             break;
         case 'reject':

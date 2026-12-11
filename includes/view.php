@@ -100,7 +100,7 @@ function robots_txt(): string
 {
     $root = rtrim((string)parse_url(url(''), PHP_URL_PATH), '/');
     $lines = ['User-agent: *'];
-    foreach (['admin/', 'ajax/', 'includes/', 'private_documents/', 'uploads/temporary/', 'install.php'] as $p) { $lines[] = 'Disallow: ' . $root . '/' . $p; }
+    foreach (['admin/', 'ajax/', 'includes/', 'private_documents/', 'uploads/temporary/', 'install.php', 'download.php', 'reader.php'] as $p) { $lines[] = 'Disallow: ' . $root . '/' . $p; }
     // Internal search with a query/filters: endless URL combinations, all noindex — don't waste crawl budget on them
     $lines[] = 'Disallow: ' . $root . '/search?';
     $lines[] = 'Disallow: ' . $root . '/search.php?';

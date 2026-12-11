@@ -51,7 +51,7 @@ if (ads_publisher() !== '' && function_exists('curl_init')) {                   
     $body = (string)curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE); curl_close($ch);
     $rootAds = $code === 200 && stripos($body, ads_publisher()) !== false ? 'ok' : 'missing';
 }
-$goodDocs = (int)db_val("SELECT COUNT(*) FROM documents WHERE status = 'published' AND (CHAR_LENGTH(COALESCE(description, '')) >= 250 OR content_status = 'ok')");
+$goodDocs = (int)db_val("SELECT COUNT(*) FROM documents WHERE status = 'published' AND (CHAR_LENGTH(COALESCE(description, '')) >= 250 OR (content_status = 'ok' AND CHAR_LENGTH(content_text) >= 600))");
 $pubDocs = (int)db_val("SELECT COUNT(*) FROM documents WHERE status = 'published'");
 $priv = legal_text('privacy-policy');
 $checks = [
@@ -65,6 +65,10 @@ $checks = [
     ['At least 30 published documents with real text', $goodDocs >= 30, $goodDocs . ' of ' . $pubDocs . ' published documents have a 250+ character description or readable text. Thin sites are the #1 rejection reason (“low value content”).'],
     ['Google Search Console verified', trim((string)setting('google_site_verification')) !== '', 'Add the HTML-tag code below, then submit ' . url('sitemap.xml') . ' in Search Console.'],
     ['XML sitemap on', setting('sitemap_enabled', '1') === '1', 'Settings → SEO.'],
+    ['Public menu does not link to the admin login', setting('show_admin_link', '0') !== '1', 'Settings → General → untick “Show Admin Panel in the public menu”. Reviewers read an admin link as an unfinished site.'],
+    ['Thin document pages kept out of Google', setting('thin_noindex', '1') === '1', 'Settings → Sales & access. Pages with almost no text are the classic “low value content” signal.'],
+    ['At least 10 original blog articles (600+ words)', ($arts = blog_enabled() ? (int)db_val("SELECT COUNT(*) FROM blog_posts WHERE status = 'published' AND CHAR_LENGTH(COALESCE(content_text, '')) >= 3500") : 0) >= 10, $arts . ' so far. Original guides (how to write a scheme of work, how to register a CBO, KCSE revision tips…) are what convinces AdSense the site has its own value — not only files. Link each to the matching documents.'],
+    ['Help, About, Contact, Privacy, Terms pages', true, 'Built in: ' . page_url('help') . ', ' . page_url('about') . ', ' . page_url('contact') . ' and the legal pages in the footer.'],
     ['No ads on pages without content', true, 'Automatic: payment, download, recovery, error, admin, form and policy pages, empty search results and noindex pages never show ads.'],
 ];
 $passed = count(array_filter($checks, function ($c) { return $c[1]; }));

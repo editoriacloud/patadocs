@@ -370,7 +370,7 @@ function order_by_ref(string $ref): ?array
 function order_from_request(array $src): ?array
 {
     $ref = trim((string)($src['ref'] ?? ''));
-    $o = $ref !== '' ? order_by_ref($ref) : order_by_code(strtoupper(trim((string)($src['o'] ?? ''))));
+    $o = $ref !== '' ? (order_by_ref($ref) ?: order_by_code(strtoupper($ref))) : order_by_code(strtoupper(trim((string)($src['o'] ?? ''))));   // free grants have no Hub invoice: their reference is the order code
     return $o && order_key_ok($o, (string)($src['k'] ?? '')) ? $o : null;
 }
 /** What identifies an order to people: the Hub invoice reference. */
@@ -386,9 +386,9 @@ function order_create(array $item, string $phone, string $email, string $name, ?
     for ($i = 0; $i < 6; $i++) {
         $code = order_code_gen(); $key = secure_token(16);
         try {
-            $id = db_insert('INSERT INTO orders (order_code, access_key, document_id, collection_id, item_title, amount, currency, phone, email, customer_name, status, search_log_id, ip, expires_at)
-                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\', ?, ?, (NOW() + INTERVAL ' . (int)$minutes . ' MINUTE))',
-                [$code, $key, $item['type'] === 'doc' ? $item['id'] : null, $item['type'] === 'collection' ? $item['id'] : null,
+            $id = db_insert('INSERT INTO orders (order_code, access_key, document_id, collection_id, pass_days, item_title, amount, currency, phone, email, customer_name, status, search_log_id, ip, expires_at)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'pending\', ?, ?, (NOW() + INTERVAL ' . (int)$minutes . ' MINUTE))',
+                [$code, $key, $item['type'] === 'doc' ? $item['id'] : null, $item['type'] === 'collection' ? $item['id'] : null, $item['type'] === 'pass' ? $item['id'] : null,
                  mb_substr($item['title'], 0, 255), $item['amount'], $item['currency'], $phone, $email ?: null, $name ?: null, $searchLogId, client_ip()]);
             return order_get($id);
         } catch (PDOException $e) { if ($e->getCode() !== '23000') { throw $e; } }   // duplicate order code → try again
@@ -424,7 +424,11 @@ function checkout_start(string $type, int $id): array
 {
     $fail = function ($m) { return ['ok' => false, 'message' => $m]; };
     if (!rate_limit('pay:ip:' . client_ip(), 10, 600)) { return $fail('Too many payment attempts. Please wait a few minutes and try again.'); }
-    if ($type === 'collection') {
+    if ($type === 'pass') {
+        $plans = pass_plans();
+        if (!isset($plans[$id])) { return $fail('This pass is not available.'); }
+        $item = ['type' => 'pass', 'id' => $id, 'title' => setting('site_name', 'PATADOCS') . ' ' . $plans[$id]['name'], 'amount' => $plans[$id]['price'], 'currency' => setting('currency', 'KES')];
+    } elseif ($type === 'collection') {
         $c = db_row("SELECT * FROM collections WHERE id = ? AND status = 'published'", [$id]);
         if (!$c) { return $fail('This bundle is not available.'); }
         if ((int)$c['is_free'] === 1 || (float)$c['price'] <= 0) { return $fail('This bundle is free — no payment is needed.'); }
@@ -441,7 +445,16 @@ function checkout_start(string $type, int $id): array
     $slot = $item['type'] . ':' . $item['id'];
     if (!empty($_SESSION['pending_orders'][$slot]) && ($pend = order_by_code((string)$_SESSION['pending_orders'][$slot]))
         && $pend['status'] === 'pending' && $pend['hub_reference'] && strtotime((string)$pend['expires_at']) > time() && (float)$pend['amount'] === (float)$item['amount']) {
+        library_add($pend);
         return checkout_result($pend);
+    }
+    // Already owned on this device → no second payment: send the buyer to their document
+    if ($item['type'] !== 'pass') {
+        foreach (library_orders() as $own) {
+            if (!order_is_pass($own) && order_access_active($own) && (($item['type'] === 'doc' && (int)$own['document_id'] === $item['id']) || ($item['type'] === 'collection' && (int)$own['collection_id'] === $item['id']))) {
+                return ['ok' => false, 'owned' => true, 'message' => 'You already own this. Open it from your library.', 'library_url' => order_page_url($own)];
+            }
+        }
     }
     $last = $_SESSION['last_search'] ?? null;
     $searchId = ($last && time() - (int)$last['t'] < 7200) ? (int)$last['id'] : null;
@@ -452,6 +465,7 @@ function checkout_start(string $type, int $id): array
         return $fail($r['message'] ?: 'The payment could not be started. Please try again.');
     }
     if (session_status() === PHP_SESSION_ACTIVE) { $_SESSION['pending_orders'][$slot] = $order['order_code']; }
+    library_add($order);                                         // this device remembers the purchase (My Library), paid or not yet
     return checkout_result(order_get((int)$order['id']));
 }
 
@@ -510,7 +524,7 @@ function order_finalize(int $orderId, array $hub, string $source): array
         if ($receipt && db_val('SELECT id FROM orders WHERE mpesa_receipt = ? AND id <> ?', [$receipt, $orderId])) { return $reject('duplicate_receipt'); }
 
         $payer = normalize_phone((string)($hub['phone'] ?? ''));        // the widget collected it; keep it for "Recover purchase"
-        db_exec("UPDATE orders SET status = 'paid', paid_at = NOW(), mpesa_receipt = ?, phone = IF(phone = '' AND ? <> '', ?, phone), hub_note = NULL, hub_status = LEFT(COALESCE(NULLIF(?, ''), 'paid'), 255) WHERE id = ?", [$receipt, $payer, $payer, (string)($hub['raw_status'] ?? ''), $orderId]);
+        db_exec("UPDATE orders SET status = 'paid', paid_at = NOW(), access_until = ?, mpesa_receipt = ?, phone = IF(phone = '' AND ? <> '', ?, phone), hub_note = NULL, hub_status = LEFT(COALESCE(NULLIF(?, ''), 'paid'), 255) WHERE id = ?", [order_access_until_sql($o), $receipt, $payer, $payer, (string)($hub['raw_status'] ?? ''), $orderId]);
         db_exec("UPDATE payments SET status = 'success', mpesa_receipt = COALESCE(?, mpesa_receipt), hub_reference = COALESCE(hub_reference, NULLIF(?, '')), confirmed_at = NOW(),
                  result_desc = ?, webhook_status = IF(? = 'webhook', 'verified', webhook_status) WHERE order_id = ? ORDER BY id DESC LIMIT 1",
             [$receipt, $hub['invoice_id'], mb_substr($hub['message'] ?: 'Confirmed via ' . $source, 0, 250), $source, $orderId]);
@@ -575,9 +589,10 @@ function order_notify(array $o): void
     if (empty($o['email'])) { return; }
     $lines = ["Hello" . ($o['customer_name'] ? ' ' . $o['customer_name'] : '') . ",", '', 'Thank you! Your payment was received.', '',
         'Invoice: ' . order_ref($o), 'Item: ' . $o['item_title'], 'Amount: ' . money($o['amount']), ''];
-    $links = order_download_links($o);
-    if ($links) { $lines[] = 'Download link' . (count($links) > 1 ? 's' : '') . ':'; foreach ($links as $l) { $lines[] = '- ' . $l['title'] . ': ' . $l['url']; } $lines[] = ''; }
-    $lines[] = 'Lost your link? Use "Recover purchase": ' . page_url('recover') . ' with your invoice reference or M-Pesa code.';
+    $lines[] = order_is_pass($o) ? 'Your pass is active until ' . fmt_date($o['access_until'], true) . '. Open any paid document and press "Download with my pass".' : 'Open your purchase (download or read online — it never expires):';
+    $lines[] = order_page_url($o); $lines[] = '';
+    $lines[] = 'Your library on this device: ' . page_url('library');
+    $lines[] = 'New phone or browser? Use "Recover purchase": ' . page_url('recover') . ' with your M-Pesa code.';
     $lines[] = ''; $lines[] = setting('site_name', 'PATADOCS');
     send_mail($o['email'], 'Your ' . setting('site_name', 'PATADOCS') . ' purchase — invoice ' . order_ref($o), implode("\n", $lines));
 }
@@ -608,17 +623,21 @@ function tokens_issue(array $order): void
     }
 }
 
-/** Makes sure tokens exist (locking the order row) and returns usable download links for a paid order. */
+/**
+ * What a paid order gives the buyer: one entry per document with a Download link and a Read-online link. These links
+ * are checked against the order every time (see includes/library.php) — they do not run out after a few clicks.
+ */
 function order_download_links(array $order): array
 {
-    if ($order['status'] !== 'paid') { return []; }
-    $pdo = db(); $pdo->beginTransaction();
-    try { db_row('SELECT id FROM orders WHERE id = ? FOR UPDATE', [$order['id']]); tokens_issue($order); $pdo->commit(); }
-    catch (Throwable $e) { if ($pdo->inTransaction()) { $pdo->rollBack(); } log_error('tokens: ' . $e->getMessage()); }
-    $rows = db_all("SELECT t.token, t.download_count, d.title, d.file_ext, d.pages FROM download_tokens t JOIN documents d ON d.id = t.document_id
-                    WHERE t.order_id = ? AND t.type = 'paid' AND t.status = 'active' AND t.expires_at > NOW() AND (t.max_downloads = 0 OR t.download_count < t.max_downloads) ORDER BY d.title", [$order['id']]);
+    if (!order_access_active($order) || order_is_pass($order)) { return []; }
     $out = [];
-    foreach ($rows as $r) { $out[] = ['title' => $r['title'], 'format' => doc_ext_label($r['file_ext']) . ($r['pages'] ? ' · ' . pages_label($r['pages']) : ''), 'url' => download_url($r['token']), 'fresh' => (int)$r['download_count'] === 0]; }
+    foreach (order_documents($order) as $d) {
+        if ($d['status'] === 'archived' && !$order['document_id']) { continue; }
+        $out[] = ['title' => $d['title'], 'doc_id' => (int)$d['id'], 'format' => doc_ext_label((string)$d['file_ext']) . ($d['pages'] ? ' · ' . pages_label($d['pages']) : '') . ' · ' . fmt_size($d['file_size']),
+            'url' => access_url($order, (int)$d['id']), 'read' => reader_supports($d) ? access_url($order, (int)$d['id'], 'read') : '',
+            'fresh' => !db_val('SELECT 1 FROM download_logs WHERE order_id = ? AND document_id = ? LIMIT 1', [$order['id'], $d['id']]),
+            'available' => !empty($d['file_name']) && is_file(doc_private_path($d))];
+    }
     return $out;
 }
 

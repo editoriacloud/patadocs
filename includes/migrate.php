@@ -208,6 +208,16 @@ function db_migrate(): void
                ('CONTENT_MANAGER','blog.write'),('CONTENT_MANAGER','blog.publish'),('CONTENT_MANAGER','blog.comments'),('REVIEWER','blog.comments')",
             "INSERT IGNORE INTO blog_categories (id, name, slug, description, sort_order) VALUES (1, 'Guides', 'guides', 'Step-by-step guides and how-tos.', 1), (2, 'News', 'news', 'Updates and announcements.', 2)",
         ],
+        8 => [   // My Library: purchases are entitlements; all-access passes; auto key points; contributor rewards
+            ['orders', 'pass_days', "ALTER TABLE orders ADD COLUMN pass_days SMALLINT UNSIGNED NULL AFTER collection_id"],
+            ['orders', 'access_until', "ALTER TABLE orders ADD COLUMN access_until DATETIME NULL AFTER paid_at"],
+            ['orders', 'source', "ALTER TABLE orders ADD COLUMN source VARCHAR(20) NOT NULL DEFAULT 'checkout' AFTER status"],
+            ['documents', 'key_points', "ALTER TABLE documents ADD COLUMN key_points TEXT NULL AFTER content_status"],
+            ['documents', 'file_ok', "ALTER TABLE documents ADD COLUMN file_ok TINYINT(1) NOT NULL DEFAULT 1 AFTER file_hash"],
+            "ALTER TABLE download_logs ADD INDEX idx_dl_order (order_id, created_at)",
+            // The "Admin Panel" link in the public menu looks unfinished to visitors and AdSense reviewers (and points attackers to the login).
+            "INSERT INTO settings (setting_key, setting_value) VALUES ('show_admin_link', '0') ON DUPLICATE KEY UPDATE setting_value = '0'",
+        ],
     ];
     $current = (int)setting('schema_version', 1);
     foreach ($steps as $version => $sqls) {
@@ -219,7 +229,7 @@ function db_migrate(): void
                     if (db_val('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [$table, $column])) { continue; }
                     $sql = $alter;
                 }
-                db()->exec($sql);
+                try { db()->exec($sql); } catch (PDOException $e) { if (stripos($e->getMessage(), 'Duplicate key name') === false) { throw $e; } }
             }
             set_setting('schema_version', (string)$version);
         } catch (Throwable $e) {

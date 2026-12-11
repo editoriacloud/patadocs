@@ -118,7 +118,30 @@ switch ($action) {
         require_admin('orders.manage');
         $o = order_get($id); if (!$o) { $fail('Order not found.', 404); }
         $n = order_refresh($o, true);
-        $ok('Status is now: ' . strtoupper($n['status']) . '.');
+        $ok('Status is now: ' . strtoupper($n['status']) . ($n['hub_status'] ? ' (Hub: ' . $n['hub_status'] . ')' : '') . '.');
+    case 'order_confirm':                                       // support: the M-Pesa statement shows the money, the Hub did not confirm
+        require_admin('orders.manage');
+        $o = order_get($id); if (!$o) { $fail('Order not found.', 404); }
+        if ($o['status'] === 'paid') { $ok('This order is already paid.'); }
+        $rc = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', post_str('value', 40)));
+        if (!preg_match('/^[A-Z0-9]{8,12}$/', $rc)) { $fail('Enter the M-Pesa transaction code (8–12 letters and numbers) from your M-Pesa statement.'); }
+        if (($other = db_row('SELECT order_code, invoice_ref FROM orders WHERE mpesa_receipt = ? AND id <> ?', [$rc, $id]))) { $fail('That M-Pesa code already belongs to invoice ' . ($other['invoice_ref'] ?: $other['order_code']) . '.'); }
+        if (order_confirm_receipt($o, $rc) !== 'paid') {          // the Hub knows this transaction for this invoice → normal path; otherwise the admin's word
+            $f = order_finalize($id, ['state' => 'success', 'reference' => '', 'intent_id' => '', 'invoice_id' => '', 'receipt' => $rc, 'amount' => null, 'currency' => '', 'phone' => '',
+                'raw_status' => 'confirmed manually by ' . (admin_current()['username'] ?? 'admin'), 'message' => 'Confirmed manually (M-Pesa ' . $rc . ')'], 'manual');
+            if (!$f['ok']) { $fail('Could not confirm: ' . $f['result']); }
+            db_exec("UPDATE orders SET source = 'manual' WHERE id = ?", [$id]);
+        }
+        log_admin('order_confirmed_manually', 'order', $o['order_code'], $rc);
+        $ok('Payment confirmed. Send the customer their link (shown on this page).');
+    case 'order_grant':                                         // support: give someone a document for free (lost money elsewhere, a goodwill gesture, a prize)
+        require_admin('orders.manage');
+        $d = doc_get($id); if (!$d) { $fail('Document not found.', 404); }
+        $o = order_create(['type' => 'doc', 'id' => (int)$d['id'], 'title' => $d['title'], 'amount' => 0, 'currency' => $d['currency'] ?: 'KES'], '', '', mb_substr(post_str('value', 120), 0, 120), null);
+        db_exec("UPDATE orders SET status = 'paid', paid_at = NOW(), source = 'grant', hub_status = 'granted by admin', expires_at = NULL WHERE id = ?", [$o['id']]);
+        log_admin('order_granted', 'document', $d['id'], post_str('value', 120));
+        $o = order_get((int)$o['id']);
+        $ok('Free access created. Send this link to the customer: ' . order_page_url($o), ['url' => order_page_url($o)]);
     case 'order_refund':
         require_admin('orders.manage');
         $o = order_get($id); if (!$o || $o['status'] !== 'paid') { $fail('Only paid orders can be marked as refunded.'); }

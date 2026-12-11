@@ -20,6 +20,7 @@ include __DIR__ . '/includes/header.php';
         <div class="panel-body">
             <?php if (setting('contributions_enabled', '1') !== '1') { echo '<div class="alert alert-info">Contributions are temporarily closed. Thank you for your interest!</div>'; } else { ?>
             <div class="alert alert-info">📌 Community contributions are shared as <strong>FREE</strong> resources. Every submission is reviewed by our team before it is published, and you may be credited as the contributor if you wish.</div>
+            <?php if ((int)setting('contrib_reward_days', 0) > 0 && pass_plans()) { echo '<div class="alert alert-success">🎁 <strong>Share a document, get premium free:</strong> when your contribution is published you receive a free <strong>' . (int)setting('contrib_reward_days') . '-day All-Access Pass</strong> by email — every premium document on ' . e(setting('site_name')) . '.</div>'; } ?>
             <form class="pd-form" method="post" action="<?= e(url('ajax/contribute.php')) ?>" enctype="multipart/form-data" data-ajax data-reset data-inline>
                 <?= csrf_field() ?><input type="hidden" name="ts" value="<?= time() ?>"><input type="hidden" name="return" value="<?= e(page_url('contribute')) ?>">
                 <div class="hp-field" aria-hidden="true"><label>Leave this empty <input type="text" name="hp" tabindex="-1" autocomplete="off"></label></div>

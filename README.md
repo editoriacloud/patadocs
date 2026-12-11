@@ -108,12 +108,34 @@ prevents duplicate invoices) · already-paid phone+document is blocked · webhoo
 never-seen event id · tokens are issued exactly once inside a locked transaction · the order status endpoint needs the order's secret
 access key (guessing order numbers reveals nothing) · client secret and webhook secret never leave the server.
 
-## 5. Secure downloads & purchase recovery
-* Originals live in `private_documents/` (denied by `.htaccess`, random names) — the browser never receives them except through `download.php?token=…`.
-* Tokens: 64 hex characters from `random_bytes`, linked to document + order, expiry + download limit (Settings), counted, logged (first/last download).
-* Free documents also use short-lived tokens (created by a CSRF-protected POST).
-* **Recover purchase** (`/recover`): Order ID **+ phone** *or* the M-Pesa code. Attempts are rate-limited.
-* Admin → Downloads: revoke, regenerate, extend. Admin → Orders: re-check with the Hub, mark refunded (revokes links).
+## 5. Downloads that always work (My Library) & purchase recovery
+* Originals live in `private_documents/` (denied by `.htaccess`, random names) — served only through `download.php`.
+* **A purchase is an entitlement, not a ticket.** Every paid link is `download.php?o=ORDER&k=ACCESS_KEY&d=DOC` and is checked
+  against the order on each request: it never "runs out" after 3 downloads or 48 hours. Old emailed token links resolve to their
+  order, so they keep working too. Optional time limit: *Settings → Sales & access → Access days* (0 = forever).
+* **Fair use instead of hard caps:** deliveries per day, distinct networks per day and pass documents per day (all in Settings).
+  HEAD requests, resumed downloads (HTTP Range) and repeats within 2 minutes — Android/Chrome double fetches, email link scanners — are not counted.
+* **My Library** (`/library`): every purchase made on a device is remembered in a long-lived cookie, so buyers find their documents
+  again without an account. Pending orders shown there are re-checked with the Hub automatically.
+* **Read online** (`/reader`): a built-in PDF.js reader (also for Word files, converted to PDF) — handy when a phone cannot open the file.
+* **In-app browsers** (Facebook, Instagram, TikTok, WhatsApp…) often block downloads: buyers get an *Open in Chrome* button, copy-link and *Save to WhatsApp*.
+* **Recover purchase** (`/recover`): paste the M-Pesa SMS (the code is detected) or Order ID + phone. If the webhook was lost the order is
+  looked up at the Hub by receipt and unlocked on the spot. Attempts are rate-limited.
+* **Admin → Orders:** customer link box (copy / WhatsApp / email), *Re-check*, and **Confirm payment manually** with the M-Pesa code.
+  *Edit document → Give free access* creates a gift link. Free documents still use short-lived CSRF-protected tokens.
+
+## 5b. All-Access Pass (`/premium`)
+Enable in *Settings → Sales & access*. Plans are lines of `days | price | name` (default 1 day KSh 50, 7 days KSh 200, 30 days KSh 500).
+A pass is paid once with M-Pesa and **never auto-renews**; during the pass every paid document downloads with one tap.
+**Contributor reward:** set *reward days* and every published contribution earns its uploader a free pass (emailed).
+
+## 5c. Document pages that are worth indexing
+The automation extracts text with page breaks and builds, without any external AI service: a **readable text version of the first pages**,
+**key points**, an **outline ("What's inside")**, an automatic description and tags (only when empty), plus an FAQ block.
+Pages with too little content (*thin*: no previews and fewer than `thin_page_words` words) get `noindex`, no ads and are left out of the sitemap
+— this is what AdSense's "low value content" review looks at. *Admin → AdSense* shows a readiness checklist.
+
+**PWA:** `manifest.webmanifest` + `sw.js` make the site installable; the service worker caches only `/assets/` and never pages, payments or downloads.
 
 ## 6. Protected previews
 Originals are never shown. On upload PATADOCS builds a **separate** JPEG preview (first *N* pages, reduced quality, **watermark burned into the pixels** + footer strip).
@@ -164,8 +186,10 @@ PATADOCS runs its own background jobs — **Admin → Automation** shows each jo
 
 | Job | Every | What it does |
 |---|---|---|
-| Payment reconciliation | 5 min | Re-checks unpaid (and recently expired) orders with the Payment Hub, so a payment whose webhook got lost still unlocks the download; expires abandoned orders. |
+| Payment reconciliation | 3 min | Re-checks unpaid, expired and failed orders (last 2–3 days) with the Payment Hub, least-recently-checked first with back-off, so a payment whose webhook got lost still unlocks the download. |
 | Document text extraction | 15 min | Reads the text inside PDFs (`pdftotext`), Word `.docx` (built in), `.doc` (`antiword`) and images (`tesseract` OCR) — used for **full-text search** and the “From inside the document” text on the page. |
+| Content enrichment | 30 min | Builds key points, descriptions and tags for documents that lack them; re-extracts old PDFs to get page breaks. |
+| File health | 6 h | Checks that every published document's file exists; missing files are flagged on the dashboard and in *Documents → File missing*. |
 | Auto-SEO | 1 h | Fills **empty** meta descriptions (from the document's own first lines) and keywords; never overwrites what an admin typed. Changed pages go to IndexNow. |
 | Preview generation | 1 h | Builds missing watermarked previews for published documents. |
 | Review requests | 1 h | Emails buyers (who gave an email) 2 days after purchase with a one-click rating link. |
@@ -237,6 +261,7 @@ location / { try_files $uri $uri/ /router.php?path=$uri&$args; }          # clea
 location = /sitemap.xml { rewrite ^ /sitemap.php last; }
 location = /robots.txt  { rewrite ^ /robots.php last; }
 location = /ads.txt     { rewrite ^ /adstxt.php last; }
+location = /manifest.webmanifest { rewrite ^ /manifest.php last; }
 location ~ ^/blog(/(.*))?$ { rewrite ^/blog/?(.*)$ /blog.php?route=$1 last; }
 location ~ ^/sitemap-([a-z]+)(-([0-9]+))?\.xml$ { rewrite ^ /sitemap.php?part=$1&n=$3 last; }
 location ~ ^/([a-f0-9]{32})\.txt$ { rewrite ^ /indexnow.php?key=$1 last; }
@@ -244,7 +269,7 @@ location ~ ^/(private_documents|includes|uploads/temporary)/ { deny all; }
 location ~* \.(sql|md|log|ini|bak|sh|inc)$ { deny all; }
 location ~ ^/uploads/.*\.php$ { deny all; }
 ```
-(Also map `/search`, `/about`, … to `search.php`, `about.php`, … like the `RewriteRule` in `.htaccess`.)
+(Also map `/search`, `/about`, `/library`, `/reader`, `/premium`, `/help`, … to `search.php`, `about.php`, … like the `RewriteRule` in `.htaccess`.)
 
 ## 10. Security summary
 PDO prepared statements only · output escaped with `htmlspecialchars` · CSRF tokens on every state-changing form/AJAX call · session cookies `HttpOnly` + `SameSite=Lax` (+`Secure` on HTTPS), User-Agent-bound sessions, ID regeneration on login ·

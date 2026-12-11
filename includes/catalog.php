@@ -216,7 +216,7 @@ function doc_rebuild_search(int $docId): void
     foreach (tags_get($docId) as $t) { $parts[] = $t['name']; }
     foreach (db_all('SELECT m.meta_value FROM document_meta m JOIN metadata_fields f ON f.id = m.field_id WHERE m.document_id = ? AND f.is_searchable = 1', [$docId]) as $r) { $parts[] = str_replace('|', ' ', $r['meta_value']); }
     $parts[] = mb_substr(strip_tags((string)$d['description']), 0, 600);
-    if (($d['content_status'] ?? '') === 'ok') { $parts[] = mb_substr((string)$d['content_text'], 0, 4000); }   // words inside the file (automation → text extraction)
+    if (($d['content_status'] ?? '') === 'ok') { $parts[] = mb_substr((string)$d['content_text'], 0, 15000); }   // words inside the file (automation → text extraction)
     $text = trim(preg_replace('/\s+/u', ' ', implode(' ', array_filter($parts, function ($x) { return $x !== null && (string)$x !== ''; }))));
     db_exec('UPDATE documents SET search_text = ?, updated_at = updated_at WHERE id = ?', [$text, $docId]);
 }
